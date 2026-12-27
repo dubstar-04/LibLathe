@@ -107,6 +107,35 @@ namespace liblathe
         return this->segments;
     }
 
+    std::vector<Point> SegmentGroup::sampleOutline(double maxAngle, double &sagitta)
+    {
+        // Return segment start points with arcs split into equal chords no wider than maxAngle //
+        if (!(maxAngle > 0))
+        {
+            throw std::invalid_argument("Arc sample angle must be positive");
+        }
+        std::vector<Point> points;
+        sagitta = 0;
+        for (Segment &segment : this->segments)
+        {
+            points.push_back(segment.start);
+            const Segment::ArcGeometry arc = segment.prepareArc();
+            if (arc.sweep == 0)
+            {
+                continue;
+            }
+            const int steps = std::max(1, static_cast<int>(std::ceil(arc.sweep / maxAngle)));
+            sagitta = std::max(sagitta, arc.radius * (1 - std::cos(arc.sweep / (2 * steps))));
+            for (int step = 1; step < steps; ++step)
+            {
+                const double angle = arc.startAngle + arc.direction * arc.sweep * step / steps;
+                points.push_back(Point(arc.centre.X + arc.radius * std::cos(angle),
+                                       arc.centre.Z + arc.radius * std::sin(angle)));
+            }
+        }
+        return points;
+    }
+
     const Point &SegmentGroup::getStartPoint() const
     {
         // Return the first segment's start point without copying, rejecting empty geometry //

@@ -1,10 +1,34 @@
 import math
 from enum import Enum
 
-from liblathe.gcode.cleared_stock import ClearedStock
 from liblathe.gcode.command import Command
 from liblathe.base.point import Point
 from liblathe.base.segment import Segment
+from liblathe.base.segmentgroup import StockPreview
+
+# minimum distance the whole insert must keep from uncut material for a withdrawal to be rapid
+ENGAGEMENT_GAP = 0.05
+MAX_ARC_STEP = math.pi / 36
+
+
+def uncut_stock(limits, tool, tool_bounds):
+    """Return (outline, gap, stock) for tracking what a path's own feeds have cut.
+
+    Stock starts solid over the insert's reach around the containment and only
+    straight feeds remove it, so it never shows more cleared material than was cut.
+    Non-convex inserts return no stock, keeping every withdrawal a feed.
+    """
+    points, sagitta = tool.sampleOutline(MAX_ARC_STEP)
+    outline = [(point.X, point.Z) for point in points]
+    if not StockPreview.is_convex(outline):
+        return outline, 0.0, None
+    margin = 2 * ENGAGEMENT_GAP
+    x_min = limits.XMin + tool_bounds.XMin - margin
+    x_max = limits.XMax + margin
+    z_min = limits.ZMin + tool_bounds.ZMin - margin
+    z_max = limits.ZMax + tool_bounds.ZMax + margin
+    stock = StockPreview([(x_min, z_min), (x_max, z_min), (x_max, z_max), (x_min, z_max)])
+    return outline, ENGAGEMENT_GAP + sagitta, stock
 
 
 class RoutingDirection(Enum):
@@ -18,7 +42,7 @@ class Path:
 
     def __init__(self):
         self.commands = []
-        self._cleared = None
+        self._uncut = None
 
         cmd = Command('G18')  # xz plane
         self.commands.append(cmd)
@@ -152,9 +176,18 @@ class Path:
                 raise ValueError("Local radial clearance is inside the prepared stock clearance")
             x_clear = radial_clearance
         commands = []
-        if self._cleared is None:
-            self._cleared = ClearedStock(limits, tool)
-        cleared = self._cleared.copy()
+        if self._uncut is None:
+            self._uncut = uncut_stock(limits, tool, tool_bounds)
+        outline, gap, uncut = self._uncut
+        if uncut is not None:
+            uncut = uncut.copy()
+
+        def cut(start, end):
+            if uncut is not None:
+                uncut.remove_feeds(outline, [(start.X, start.Z, end.X, end.Z)])
+
+        def clear_of_uncut_stock(start, end):
+            return uncut is not None and uncut.is_clear(outline, (start.X, start.Z, end.X, end.Z), gap)
 
         def clears_containment(start, end):
             return (min(start.X, end.X) >= limits.XMax - 1e-5
@@ -171,7 +204,7 @@ class Path:
                         if not (limits.XMin - 1e-5 <= endpoint.X <= limits.XMax + 1e-5
                                 and limits.ZMin - 1e-5 <= endpoint.Z <= limits.ZMax + 1e-5):
                             raise ValueError("Feed move is outside containment")
-                    cleared.remove(start, point)
+                    cut(start, point)
                 elif movement == 'G0':
                     if not (certified or clears_containment(start, point)):
                         raise ValueError("Rapid transfer crosses cutting containment")
@@ -274,7 +307,7 @@ class Path:
                     continue
                 if route is None:
                     continue
-                if cleared.is_clear(origin, exit_point):
+                if clear_of_uncut_stock(origin, exit_point):
                     emit('G0', exit_point, certified=True)
                 else:
                     emit('G1', exit_point)
@@ -300,7 +333,7 @@ class Path:
                 params = {'X': pt.X, 'Z': pt.Z, 'F': operation.hfeed}
                 cmd = Command('G1', params)
                 commands.append(cmd)
-                cleared.remove(seg.start, seg.end)
+                cut(seg.start, seg.end)
             # handle arc segments
             if seg.bulge != 0:
                 pt1 = get_pos(seg.start)
@@ -321,4 +354,4 @@ class Path:
                 if not point.isSame(Point(commands[-1].getParams()['X'], commands[-1].getParams()['Z'])):
                     emit('G0', point)
         self.commands.extend(commands)
-        self._cleared = cleared
+        self._uncut = (outline, gap, uncut)
