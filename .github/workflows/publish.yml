@@ -34,6 +34,25 @@ jobs:
           name: wheels-${{ matrix.os }}
           path: ./wheelhouse/*.whl
 
+  build_pyodide:
+    name: Build Pyodide wheel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build wheel
+        uses: pypa/cibuildwheel@v4.3.5
+        env:
+          CIBW_PLATFORM: pyodide
+          CIBW_BUILD: cp314-pyodide_wasm32
+          CIBW_TEST_REQUIRES: pytest
+          CIBW_TEST_COMMAND: python -m pytest -q "{project}/tests/op/test_rough_op.py::test_RoughOP::test_getGCode"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          # The wheels- prefix includes this wheel in the PyPI upload.
+          name: wheels-pyodide
+          path: ./wheelhouse/*.whl
+
   build_sdist:
     name: Build source distribution
     runs-on: ubuntu-latest
@@ -49,7 +68,7 @@ jobs:
           path: dist/*.tar.gz
 
   upload_to_pypi:
-    needs: [build_sdist, build_wheels]
+    needs: [build_sdist, build_wheels, build_pyodide]
     runs-on: ubuntu-latest
     environment:
       name: publish
@@ -71,5 +90,5 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Publish package distributions to TestPyPI
+      - name: Publish package distributions to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
