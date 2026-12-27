@@ -71,7 +71,8 @@ Containment must include the **whole compensated break**; the operation rejects
 clipping rather than silently leaving an incomplete chamfer. Inaccessible
 inserts or routes raise errors and clear published paths.
 
-External radial approaches and withdrawals feed between the cut and the outer
+External radial approaches feed, and withdrawals feed unless already clear of stock,
+between the cut and the outer
 stock or part boundary, allowing for the insert reference point. Extra containment
 needed for compensation does not extend these feeds. Repositioning beyond that
 boundary uses rapid moves and the configured clearance.

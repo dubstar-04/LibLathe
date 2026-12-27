@@ -61,7 +61,11 @@ no tolerance, scan-grid or sweep-validation changes accompany this optimization.
 `add_stock(bounds)` for initial clearance positioning. These are separate bounds.
 All G1/G2/G3/G33 moves, including approaches and withdrawals, stay inside
 tool-reference containment. G0 transfers stay outside its interior, but may
-cross the original stock envelope to reach its boundary. Users evaluate remaining
+cross the original stock envelope to reach its boundary. The exception is a
+withdrawal to the boundary that the path's own earlier feeds have provably
+cleared: `liblathe/gcode/cleared_stock.py` tracks conservatively removed material
+for each `Path`, and a withdrawal becomes G0 only when the insert grown by a small
+gap neither sweeps new material nor ends touching any. Users evaluate remaining
 stock before machining; advisory previews do not approve routes. Protected
 routes retain full-insert finished-part sweep checks, and missing boundary access
 fails transactionally. Without explicit stock, initial clearance uses model bounds.

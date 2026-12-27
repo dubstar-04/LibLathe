@@ -1,6 +1,7 @@
 import math
 from enum import Enum
 
+from liblathe.gcode.cleared_stock import ClearedStock
 from liblathe.gcode.command import Command
 from liblathe.base.point import Point
 from liblathe.base.segment import Segment
@@ -17,6 +18,7 @@ class Path:
 
     def __init__(self):
         self.commands = []
+        self._cleared = None
 
         cmd = Command('G18')  # xz plane
         self.commands.append(cmd)
@@ -80,9 +82,11 @@ class Path:
         access lane for protected internal operations; their final radial pass
         can return axially along that lane to beyond the mouth.
         All feeds, including approach and withdrawal, stay inside tool-reference
-        containment. Rapids may cross original stock outside containment;
-        the user must evaluate remaining stock before machining. Protected
-        routes still certify full-insert sweeps against the finished part.
+        containment. A withdrawal becomes a rapid inside containment only when
+        the path's own feeds have provably cleared its sweep. Other rapids may
+        cross original stock outside containment; the user must evaluate
+        remaining stock before machining. Protected routes still certify
+        full-insert sweeps against the finished part.
         """
 
         if not isinstance(direction, RoutingDirection):
@@ -148,13 +152,16 @@ class Path:
                 raise ValueError("Local radial clearance is inside the prepared stock clearance")
             x_clear = radial_clearance
         commands = []
+        if self._cleared is None:
+            self._cleared = ClearedStock(limits, tool)
+        cleared = self._cleared.copy()
 
         def clears_containment(start, end):
             return (min(start.X, end.X) >= limits.XMax - 1e-5
                     or min(start.Z, end.Z) >= limits.ZMax - 1e-5
                     or max(start.Z, end.Z) <= limits.ZMin + 1e-5)
 
-        def emit(movement, point):
+        def emit(movement, point, certified=False):
             previous = commands[-1] if commands else self.commands[-1]
             params = previous.getParams()
             if 'X' in params and 'Z' in params:
@@ -164,8 +171,9 @@ class Path:
                         if not (limits.XMin - 1e-5 <= endpoint.X <= limits.XMax + 1e-5
                                 and limits.ZMin - 1e-5 <= endpoint.Z <= limits.ZMax + 1e-5):
                             raise ValueError("Feed move is outside containment")
+                    cleared.remove(start, point)
                 elif movement == 'G0':
-                    if not clears_containment(start, point):
+                    if not (certified or clears_containment(start, point)):
                         raise ValueError("Rapid transfer crosses cutting containment")
                     clear_feed(start, point)
             commands.append(Command(movement, {'X': point.X, 'Z': point.Z, 'F': operation.hfeed}))
@@ -266,7 +274,10 @@ class Path:
                     continue
                 if route is None:
                     continue
-                emit('G1', exit_point)
+                if cleared.is_clear(origin, exit_point):
+                    emit('G0', exit_point, certified=True)
+                else:
+                    emit('G1', exit_point)
                 for point in route:
                     if point.isSame(exit_point):
                         continue
@@ -289,6 +300,7 @@ class Path:
                 params = {'X': pt.X, 'Z': pt.Z, 'F': operation.hfeed}
                 cmd = Command('G1', params)
                 commands.append(cmd)
+                cleared.remove(seg.start, seg.end)
             # handle arc segments
             if seg.bulge != 0:
                 pt1 = get_pos(seg.start)
@@ -309,3 +321,4 @@ class Path:
                 if not point.isSame(Point(commands[-1].getParams()['X'], commands[-1].getParams()['Z'])):
                     emit('G0', point)
         self.commands.extend(commands)
+        self._cleared = cleared

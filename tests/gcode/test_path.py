@@ -248,6 +248,32 @@ class test_Path(unittest.TestCase):
         self.assertAlmostEqual(withdrawal.getParams()['X'], self.operation.containment.XMax)
         self.assertEqual(self.path.commands[-1].get_movement(), 'G0')
 
+    def leadout_withdrawal(self):
+        passes = SegmentGroup()
+        passes.addSegment(Segment(Point(11, 1), Point(11, -10)))
+        passes.addSegment(Segment(Point(11, -10), Point(11.7, -10.7)))
+        self.path.fromSegmentGroup(self.operation, passes, protect_part=True)
+        moves = [command for command in self.path.commands if 'X' in command.getParams()]
+        index = next(index for index, command in enumerate(moves)
+                     if Point(command.getParams()['X'], command.getParams()['Z']).isSame(Point(11.7, -10.7)))
+        return moves[index + 1]
+
+    def test_withdrawal_clear_of_uncut_stock_is_rapid(self):
+        tool = Tool()
+        vertices = [(0, 0), (2, -1), (4, 0), (2, 1), (0, 0)]
+        tool.set_tool_from_segments([
+            Segment(Point(*start), Point(*end)) for start, end in zip(vertices, vertices[1:])])
+        self.operation.add_tool(tool)
+        withdrawal = self.leadout_withdrawal()
+        self.assertEqual(withdrawal.get_movement(), 'G0')
+        self.assertAlmostEqual(withdrawal.getParams()['X'], self.operation.containment.XMax)
+
+    def test_withdrawal_along_uncut_face_stays_feed(self):
+        # the square insert's side face slides along the uncut shoulder beyond the leadout
+        withdrawal = self.leadout_withdrawal()
+        self.assertEqual(withdrawal.get_movement(), 'G1')
+        self.assertAlmostEqual(withdrawal.getParams()['X'], self.operation.containment.XMax)
+
     def test_auto_prefers_cut_aligned_boundary_entry(self):
         self.route(RoutingDirection.AUTO)
         moves = self.path.commands[1:]
