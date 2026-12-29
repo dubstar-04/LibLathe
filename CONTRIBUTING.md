@@ -18,10 +18,11 @@ source .venv/bin/activate
 On Windows, use `py -3 -m venv .venv` to create the environment and
 `.venv\Scripts\Activate.ps1` to activate it in PowerShell instead.
 
-Build the native extensions and install the project in editable mode:
+Build the native extensions and install the project in editable mode with
+the `dev` extra. This installs Pillow for the examples and plotting tests.
 
 ```bash
-python -m pip install -e .
+python -m pip install -e ".[dev]"
 ```
 
 Run this command again after changing the C++ sources or headers.

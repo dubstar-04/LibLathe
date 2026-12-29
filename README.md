@@ -18,6 +18,13 @@ and G-code, with a geometry core written in C++.
 python -m pip install liblathe
 ```
 
+To run the examples or use the plotting and debugging tools in `liblathe.debug`,
+install the `dev` extra to include Pillow.
+
+```bash
+python -m pip install "liblathe[dev]"
+```
+
 ## Documentation
 
 Read the [LibLathe documentation](https://liblathe.readthedocs.io/en/latest/) for
