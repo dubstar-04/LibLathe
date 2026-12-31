@@ -147,6 +147,19 @@ inline Polygon translated(Polygon polygon, Point offset) {
     return polygon;
 }
 
+// Convex polygon grown outward by at least distance on every side.
+inline Polygon grown(const Polygon& convexPolygon, double distance) {
+    if (distance == 0)
+        return convexPolygon;
+    Polygon corners;
+    corners.reserve(4 * convexPolygon.size());
+    for (Point p : convexPolygon)
+        for (double dx : {-distance, distance})
+            for (double dz : {-distance, distance})
+                corners.push_back({p.x + dx, p.z + dz});
+    return hull(std::move(corners));
+}
+
 // Region a convex tool covers while moving in a straight line.
 inline Polygon swept(const Polygon& convexTool, Point start, Point end) {
     Polygon points;
@@ -233,24 +246,25 @@ public:
         return static_cast<double>(result);
     }
 
-    // True when the tool, grown by gap, moves start->end without reaching new material.
-    // Material it already touches at the start is ignored so pulling away from a cut
-    // wall is clear, but it must end clear of all material so sliding along a face is not.
-    bool isClear(const Polygon& tool, Point start, Point end, double gap) const {
+    // True when the tool moves start->end without reaching material its own start
+    // position does not already touch, and its outline grown by gap does the same and
+    // ends clear of all material. chordError covers material left between a sampled
+    // outline and the real tool. Pulling away from a cut wall is clear; sliding along
+    // a face, or into stock just ahead of the tool, is not.
+    bool isClear(const Polygon& tool, Point start, Point end, double gap, double chordError) const {
         if (!std::isfinite(start.x) || !std::isfinite(start.z)
                 || !std::isfinite(end.x) || !std::isfinite(end.z))
             throw std::invalid_argument("Move coordinates must be finite");
-        if (!std::isfinite(gap) || gap < 0)
-            throw std::invalid_argument("Gap must be finite and non-negative");
-        Polygon corners;
-        for (Point p : convex(tool))
-            for (double dx : {-gap, gap})
-                for (double dz : {-gap, gap})
-                    corners.push_back({p.x + dx, p.z + dz});
-        const Polygon probe = hull(std::move(corners));
+        if (!std::isfinite(gap) || gap < 0 || !std::isfinite(chordError) || chordError < 0)
+            throw std::invalid_argument("Gap and chord error must be finite and non-negative");
+        const Polygon body = grown(convex(tool), chordError);
+        const Polygon probe = grown(body, gap);
         if (overlap(translated(probe, end)) > clearTolerance)
             return false;
-        return overlap(swept(probe, start, end)) - overlap(translated(probe, start)) <= clearTolerance;
+        for (const Polygon* region : {&body, &probe})
+            if (overlap(swept(*region, start, end)) - overlap(translated(*region, start)) > clearTolerance)
+                return false;
+        return true;
     }
 
     size_t cellCount() const { return cells.size(); }

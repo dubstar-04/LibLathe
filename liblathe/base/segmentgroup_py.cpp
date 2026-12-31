@@ -53,11 +53,13 @@ PYBIND11_MODULE(segmentgroup, m)
               return result;
          })
          .def("is_clear", [](const stock_preview::StockState& state, const Vertices& vertices,
-                             const std::array<double, 4>& move, double gap) {
-              return state.isClear(toPolygon(vertices), {move[0], move[1]}, {move[2], move[3]}, gap);
-         }, py::arg("tool"), py::arg("move"), py::arg("gap"),
-            "True when the tool grown by gap moves without reaching new material and "
-            "ends clear of all material. Non-convex tools raise ValueError.")
+                             const std::array<double, 4>& move, double gap, double chord_error) {
+              return state.isClear(toPolygon(vertices), {move[0], move[1]}, {move[2], move[3]},
+                                   gap, chord_error);
+         }, py::arg("tool"), py::arg("move"), py::arg("gap"), py::arg("chord_error") = 0.0,
+            "True when the tool, and the tool grown by gap, move without reaching new "
+            "material and the grown tool ends clear of all material. chord_error grows "
+            "both to cover a sampled outline. Non-convex tools raise ValueError.")
          .def_static("is_convex", [](const Vertices& vertices) {
               try {
                    stock_preview::convex(toPolygon(vertices));

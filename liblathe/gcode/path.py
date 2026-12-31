@@ -12,7 +12,7 @@ MAX_ARC_STEP = math.pi / 36
 
 
 def uncut_stock(limits, tool, tool_bounds):
-    """Return (outline, gap, stock) for tracking what a path's own feeds have cut.
+    """Return (outline, chord_error, stock) for tracking what a path's own feeds have cut.
 
     Stock starts solid over the insert's reach around the containment and only
     straight feeds remove it, so it never shows more cleared material than was cut.
@@ -21,14 +21,14 @@ def uncut_stock(limits, tool, tool_bounds):
     points, sagitta = tool.sampleOutline(MAX_ARC_STEP)
     outline = [(point.X, point.Z) for point in points]
     if not StockPreview.is_convex(outline):
-        return outline, 0.0, None
+        return outline, sagitta, None
     margin = 2 * ENGAGEMENT_GAP
     x_min = limits.XMin + tool_bounds.XMin - margin
     x_max = limits.XMax + margin
     z_min = limits.ZMin + tool_bounds.ZMin - margin
     z_max = limits.ZMax + tool_bounds.ZMax + margin
     stock = StockPreview([(x_min, z_min), (x_max, z_min), (x_max, z_max), (x_min, z_max)])
-    return outline, ENGAGEMENT_GAP + sagitta, stock
+    return outline, sagitta, stock
 
 
 class RoutingDirection(Enum):
@@ -178,7 +178,7 @@ class Path:
         commands = []
         if self._uncut is None:
             self._uncut = uncut_stock(limits, tool, tool_bounds)
-        outline, gap, uncut = self._uncut
+        outline, chord_error, uncut = self._uncut
         if uncut is not None:
             uncut = uncut.copy()
 
@@ -187,7 +187,8 @@ class Path:
                 uncut.remove_feeds(outline, [(start.X, start.Z, end.X, end.Z)])
 
         def clear_of_uncut_stock(start, end):
-            return uncut is not None and uncut.is_clear(outline, (start.X, start.Z, end.X, end.Z), gap)
+            return uncut is not None and uncut.is_clear(outline, (start.X, start.Z, end.X, end.Z),
+                                                    ENGAGEMENT_GAP, chord_error)
 
         def clears_containment(start, end):
             return (min(start.X, end.X) >= limits.XMax - 1e-5
@@ -354,4 +355,4 @@ class Path:
                 if not point.isSame(Point(commands[-1].getParams()['X'], commands[-1].getParams()['Z'])):
                     emit('G0', point)
         self.commands.extend(commands)
-        self._uncut = (outline, gap, uncut)
+        self._uncut = (outline, chord_error, uncut)
