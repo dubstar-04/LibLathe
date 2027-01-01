@@ -33,6 +33,27 @@ class RetractMode(Enum):
 MAX_PECKS = 10000
 
 
+def peck_gap(peck_depth, retract_mode, reentry_gap, chip_break_retract, tool_size, depth):
+    """Validate a peck cycle and return the gap above each peck, or 0 without pecks.
+
+    The gap is the re-entry gap for full retracts and the chip-break retract for
+    partial retracts, both given in multiples of tool_size.
+    """
+    if not math.isfinite(peck_depth) or peck_depth < 0:
+        raise ValueError("Peck depth must be finite and non-negative")
+    if not isinstance(retract_mode, RetractMode):
+        raise ValueError("Retract mode must be a RetractMode enumeration member")
+    if not peck_depth:
+        return 0
+    multiplier = reentry_gap if retract_mode == RetractMode.FULL_RETRACT else chip_break_retract
+    gap = multiplier * tool_size
+    if not math.isfinite(gap) or gap <= 0:
+        raise ValueError("Peck re-entry gap / chip-break retract must be finite and positive")
+    if depth / peck_depth > MAX_PECKS:
+        raise ValueError("Peck depth would need more than {} pecks".format(MAX_PECKS))
+    return gap
+
+
 class BaseOP:
     """Base class for all turning operations."""
 
