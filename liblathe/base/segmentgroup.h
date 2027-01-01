@@ -30,7 +30,8 @@ namespace liblathe
         void addSegment(Segment segment);
         void insertSegment(Segment segment, int position);
         std::vector<Segment> getSegments();
-        // Outline vertices with arcs split into chords; sagitta reports the largest chord error.
+        // Outline vertices with arcs split into chords, closed as axisClosure() closes the region;
+        // sagitta reports the largest chord error.
         std::vector<Point> sampleOutline(double maxAngle, double &sagitta);
         SegmentGroup reversed() const;
         SegmentGroup reflectX(double radius = 0) const;

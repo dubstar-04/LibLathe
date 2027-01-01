@@ -427,6 +427,19 @@ class test_segmentGroup(unittest.TestCase):
         with self.assertRaises(ValueError):
             group.validate()
 
+    def test_sampleOutline_includes_the_closure_of_an_open_outline(self):
+        square = SegmentGroup()
+        square.addSegment(Segment(Point(0, 2), Point(0, 0)))
+        square.addSegment(Segment(Point(0, 0), Point(2, 0)))
+        square.addSegment(Segment(Point(2, 0), Point(2, 2)))
+        points, _ = square.sampleOutline(0.1)
+        self.assertEqual([(p.X, p.Z) for p in points], [(0, 2), (0, 0), (2, 0), (2, 2)])
+
+        step = SegmentGroup()
+        step.addSegment(Segment(Point(1, 3), Point(2, 1)))
+        points, _ = step.sampleOutline(0.1)
+        self.assertEqual([(p.X, p.Z) for p in points], [(1, 3), (2, 1), (0, 1), (0, 3)])
+
     def test_fromPoints(self):
         points = [Point(100, 100), Point(0, 0), Point(100, -100)]
         sg = SegmentGroup().fromPoints(points)

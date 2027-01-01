@@ -133,6 +133,18 @@ namespace liblathe
                                        arc.centre.Z + arc.radius * std::sin(angle)));
             }
         }
+        if (this->segments.empty())
+        {
+            return points;
+        }
+        // Follow the axis closure used by sweep validation so open outlines keep their full footprint.
+        for (Segment edge : this->axisClosure())
+        {
+            if (!edge.start.isSame(edge.end) && !edge.start.isSame(points.front()))
+            {
+                points.push_back(edge.start);
+            }
+        }
         return points;
     }
 
@@ -1044,10 +1056,11 @@ namespace liblathe
         // Radial closures at the same Z overlap; retain only their uncancelled part.
         if (closed || start.Z == end.Z)
             return {Segment(end, start), Segment(start, start), Segment(start, start)};
+        // Edges run in boundary order, from the profile end back to its start.
         return {
-            Segment(Point(0, start.Z), start),
             Segment(end, Point(0, end.Z)),
-            Segment(Point(0, end.Z), Point(0, start.Z))};
+            Segment(Point(0, end.Z), Point(0, start.Z)),
+            Segment(Point(0, start.Z), start)};
     }
 
     Point SegmentGroup::closestPoint(Point point, bool *onProfile)
