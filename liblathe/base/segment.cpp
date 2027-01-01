@@ -141,57 +141,10 @@ namespace liblathe
         return this->start.distanceTo(this->end);
     }
 
-    float Segment::getSagitta()
-    {
-        // Returns the arc height, typically referred to as the sagitta //
-        return this->getLength() / 2 * this->bulge;
-    }
-
     float Segment::getApothem()
     {
         // Return the distance from the arc centre to the chord midpoint //
         return sqrt(pow(this->getRadius(), 2) - pow(this->getLength() / 2, 2));
-    }
-
-    float Segment::getEta()
-    {
-        // Return eta angle (half the included angle) in radians //
-        return this->getAngle() / 2;
-    }
-
-    float Segment::getEpsilon()
-    {
-        // Return the unsigned arctangent of the bulge in radians //
-        if (this->bulge == 0)
-        {
-            return 0;
-        }
-
-        return std::abs(atan(this->bulge));
-    }
-
-    float Segment::getPhi()
-    {
-        // Return signless phi angle in radians //
-
-        if (this->bulge == 0)
-        {
-            return 0;
-        }
-
-        return std::abs((M_PIf - std::abs(this->getAngle()) / 2) / 2);
-    }
-
-    float Segment::get_gamma()
-    {
-        // Return half the difference between pi and the included arc angle //
-
-        if (this->bulge == 0)
-        {
-            return 0;
-        }
-
-        return (M_PIf - std::abs(this->getAngle())) / 2;
     }
 
     bool Segment::isSame(Segment seg)

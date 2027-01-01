@@ -33,12 +33,7 @@ namespace liblathe
         BoundBox Boundbox();
         bool crossesAxis(float startAngle, float endAngle, float axisAngle);
         float getLength();
-        float getSagitta();
         float getApothem();
-        float getEta();
-        float getEpsilon();
-        float getPhi();
-        float get_gamma();
         bool isSame(Segment seg);
         std::vector<Point> intersect(Segment seg, bool extend);
         bool pointOnSegment(Point point);

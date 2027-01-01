@@ -244,12 +244,6 @@ namespace liblathe
         return this->fromPoints(defeatured_points);
     }
 
-    void SegmentGroup::validateOffsetContour(const std::vector<Point> &points, float offset)
-    {
-        // Validate an offset polyline against a freshly prepared axis-closed boundary //
-        this->prepareGeometry().validateContour(points, offset);
-    }
-
     void SegmentGroup::validateToolSweep(SegmentGroup tool, Point start, Point end)
     {
         // Certify a full insert translation against the prepared axis-closed part region //

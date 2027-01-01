@@ -176,27 +176,6 @@ class test_segment(unittest.TestCase):
         arcSegmentLength = self.arcSegment1.getLength()
         self.assertAlmostEqual(arcSegmentLength, 19.36056, 5)
 
-    def test_getEta(self):
-        eta = self.lineSegment1.getEta()
-        self.assertAlmostEqual(eta, math.pi / 2, 5)
-
-        arcEta = self.arcSegment1.getEta()
-        self.assertAlmostEqual(arcEta, abs(math.radians(self.arc1_angle / 2)), 5)
-
-    def test_getEpsilon(self):
-        epsilon = self.lineSegment1.getEpsilon()
-        self.assertEqual(epsilon, 0)
-
-        arcEpsilon = self.arcSegment1.getEpsilon()
-        self.assertAlmostEqual(arcEpsilon, abs(math.radians(self.arc1_angle / 4)), 5)
-
-    def test_getPhi(self):
-        phi = self.lineSegment1.getPhi()
-        self.assertEqual(phi, 0)
-
-        arcPhi = self.arcSegment1.getPhi()
-        self.assertAlmostEqual(arcPhi, 0.91217, 5)
-
     def test_isSame(self):
         lineComparison = self.lineSegment1.isSame(self.lineSegment1)
         self.assertTrue(lineComparison)
