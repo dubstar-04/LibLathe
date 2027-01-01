@@ -5,7 +5,8 @@ import pytest
 
 from liblathe.base.boundbox import BoundBox
 from liblathe.base.point import Point
-from liblathe.base.segmentgroup import StockPreview
+from liblathe.base.segment import Segment
+from liblathe.base.stockpreview import StockPreview
 from liblathe.op.drill import DrillOP, RetractMode
 from liblathe.op.base import BaseOP
 from liblathe.tool.drill import Drill
@@ -303,10 +304,10 @@ def test_shared_stock_preview_preserves_drill_point_and_supports_breakthrough(fi
     op = operation()
     op.add_containment_from_limits(0, 5, final, 0)
     commands = [c.to_string() for c in op.getGCode()]
-    tool = [(edge.start.X, edge.start.Z) for edge in op.tool.get_segmentgroup().getSegments()]
-    before = StockPreview([(0, -30), (20, -30), (20, 0), (0, 0)])
+    tool = [edge.start for edge in op.tool.get_segmentgroup().getSegments()]
+    before = StockPreview(BoundBox(Point(0, -30), Point(20, 0)))
     after = before.copy()
-    after.remove_feeds(tool, [(0, 0, 0, final)])
+    after.remove_feeds(tool, [Segment(Point(0, 0), Point(0, final))])
     removed = 5 * min(-final, 30)
     if final > -30:
         removed -= 5 * op.tool.point_length / 2

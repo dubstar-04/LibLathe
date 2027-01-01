@@ -88,33 +88,11 @@ class test_point(unittest.TestCase):
         # self.assertEqual(addNegative.Y, self.pt6.Y)
         self.assertEqual(addNegative.Z, self.pt6.Z)
 
-    def test_multiply(self):
-        multiply = self.pt2.multiply(0)
-        self.assertEqual(multiply.X, self.pt1.X)
-        # self.assertEqual(multiply.Y, self.pt1.Y)
-        self.assertEqual(multiply.Z, self.pt1.Z)
-
-        multiplyNegative = self.pt7.multiply(1)
-        self.assertEqual(multiplyNegative.X, self.pt7.X)
-        # self.assertEqual(multiplyNegative.Y, self.pt7.Y)
-        self.assertEqual(multiplyNegative.Z, self.pt7.Z)
-
     def test_lerp(self):
         lerp = self.pt1.lerp(self.pt2, 0.5)
         self.assertEqual(lerp.X, 50)
         # self.assertEqual(lerp.Y, 50)
         self.assertEqual(lerp.Z, 50)
-
-    def test_normaliseTo(self):
-        normal = self.pt1.normaliseTo(Point(100, 100))
-        self.assertAlmostEqual(normal.X, 0.7071067811865475, 5)
-        # self.assertEqual(normal.Y, 0)
-        self.assertAlmostEqual(normal.Z, 0.7071067811865475, 5)
-
-        normal = self.pt1.normaliseTo(self.pt1)
-        self.assertEqual(normal.X, 0)
-        # self.assertEqual(normal.Y, 0)
-        self.assertEqual(normal.Z, 0)
 
     def test_rotate(self):
         rotate = self.pt6.rotate(Point(), math.radians(45))

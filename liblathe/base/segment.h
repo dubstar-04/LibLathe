@@ -3,6 +3,8 @@
 
 #define _USE_MATH_DEFINES
 #include <math.h>
+#include <utility>
+#include <vector>
 
 #include "boundbox.h"
 #include "point.h"
@@ -33,12 +35,7 @@ namespace liblathe
         BoundBox Boundbox();
         bool crossesAxis(float startAngle, float endAngle, float axisAngle);
         float getLength();
-        float getSagitta();
         float getApothem();
-        float getEta();
-        float getEpsilon();
-        float getPhi();
-        float get_gamma();
         bool isSame(Segment seg);
         std::vector<Point> intersect(Segment seg, bool extend);
         bool pointOnSegment(Point point);
@@ -46,6 +43,8 @@ namespace liblathe
         float distanceToPoint(Point point);
         // Arc-centre queries and equal-distance endpoints return the start point.
         Point closestPoint(Point point);
+        // Pieces split at the box edges, each flagged true when it lies inside the box.
+        std::vector<std::pair<Segment, bool>> splitAtBox(const BoundBox &box);
 
     private:
         friend class SegmentGroup;

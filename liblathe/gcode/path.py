@@ -2,9 +2,10 @@ import math
 from enum import Enum
 
 from liblathe.gcode.command import Command
+from liblathe.base.boundbox import BoundBox
 from liblathe.base.point import Point
 from liblathe.base.segment import Segment
-from liblathe.base.segmentgroup import StockPreview
+from liblathe.base.stockpreview import StockPreview
 
 # minimum distance the whole insert must keep from uncut material for a withdrawal to be rapid
 ENGAGEMENT_GAP = 0.05
@@ -19,16 +20,13 @@ def uncut_stock(limits, tool, tool_bounds):
     than was cut. Beyond the outer radius and front face is air, as for rapids.
     Non-convex inserts return no stock, keeping every withdrawal a feed.
     """
-    points, sagitta = tool.sampleOutline(MAX_ARC_STEP)
-    outline = [(point.X, point.Z) for point in points]
+    outline, sagitta = tool.sampleOutline(MAX_ARC_STEP)
     if not StockPreview.is_convex(outline):
         return outline, sagitta, None
     margin = 2 * ENGAGEMENT_GAP
-    x_min = limits.XMin + tool_bounds.XMin - margin
-    x_max = limits.XMax + margin
-    z_min = limits.ZMin + tool_bounds.ZMin - margin
-    z_max = limits.ZMax + margin
-    stock = StockPreview([(x_min, z_min), (x_max, z_min), (x_max, z_max), (x_min, z_max)])
+    stock = StockPreview(BoundBox(
+        Point(limits.XMin + tool_bounds.XMin - margin, limits.ZMin + tool_bounds.ZMin - margin),
+        Point(limits.XMax + margin, limits.ZMax + margin)))
     return outline, sagitta, stock
 
 
@@ -143,10 +141,10 @@ class Path:
 
         def cut(start, end):
             if uncut is not None:
-                uncut.remove_feeds(outline, [(start.X, start.Z, end.X, end.Z)])
+                uncut.remove_feeds(outline, [Segment(start, end)])
 
         def clear_of_uncut_stock(start, end):
-            return uncut is not None and uncut.is_clear(outline, (start.X, start.Z, end.X, end.Z),
+            return uncut is not None and uncut.is_clear(outline, Segment(start, end),
                                                     ENGAGEMENT_GAP, chord_error)
 
         def clears_containment(start, end):

@@ -77,13 +77,6 @@ namespace liblathe
         return p;
     }
 
-    Point Point::multiply(float val)
-    {
-        // Return the coordinates scaled by the supplied value //
-        Point p = Point(this->X * val, this->Z * val);
-        return p;
-    }
-
     Point Point::lerp(Point pt, float t)
     {
         // Interpolate between this point and another using parameter t //
@@ -91,18 +84,6 @@ namespace liblathe
         // e.g. t = 0.5 will return midpoint between this and pt//
         Point p = Point(this->X + (pt.X - this->X) * t, this->Z + (pt.Z - this->Z) * t);
         return p;
-    }
-
-    Point Point::normaliseTo(Point pt)
-    {
-        // Return the unit direction to another point, or zero for coincident points //
-        Point p = pt.sub(*this);
-        float m = sqrt(p.X * p.X + p.Z * p.Z);
-        if (m == 0)
-        {
-            return Point(0.0, 0.0);
-        }
-        return Point(p.X / m, p.Z / m);
     }
 
     Point Point::rotate(Point center, float angle)

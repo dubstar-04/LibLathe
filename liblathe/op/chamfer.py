@@ -152,10 +152,7 @@ class ChamferOP(BaseOP):
         margin = 2 * (1e-5 + 4 * _NATIVE_FLOAT_EPSILON * coordinate_scale)
         shift = Point(-contact.X + nx * margin, -contact.Z + nz * margin)
         stroke = Segment(start.add(shift), end.add(shift))
-        clipped = self._clip(stroke, self.containment.XMin, self.containment.XMax,
-                             self.containment.ZMin, self.containment.ZMax)
-        if (clipped is None or not clipped.start.isSame(stroke.start)
-                or not clipped.end.isSame(stroke.end)):
+        if not all(inside for _, inside in stroke.splitAtBox(self.containment)):
             raise ValueError("Containment must include the complete compensated edge break")
         # BaseOP reflects internal radii, so decreasing planning X cuts outward in a bore.
         if stroke.end.X > stroke.start.X:

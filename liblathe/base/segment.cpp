@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include "segment.h"
@@ -141,57 +142,10 @@ namespace liblathe
         return this->start.distanceTo(this->end);
     }
 
-    float Segment::getSagitta()
-    {
-        // Returns the arc height, typically referred to as the sagitta //
-        return this->getLength() / 2 * this->bulge;
-    }
-
     float Segment::getApothem()
     {
         // Return the distance from the arc centre to the chord midpoint //
         return sqrt(pow(this->getRadius(), 2) - pow(this->getLength() / 2, 2));
-    }
-
-    float Segment::getEta()
-    {
-        // Return eta angle (half the included angle) in radians //
-        return this->getAngle() / 2;
-    }
-
-    float Segment::getEpsilon()
-    {
-        // Return the unsigned arctangent of the bulge in radians //
-        if (this->bulge == 0)
-        {
-            return 0;
-        }
-
-        return std::abs(atan(this->bulge));
-    }
-
-    float Segment::getPhi()
-    {
-        // Return signless phi angle in radians //
-
-        if (this->bulge == 0)
-        {
-            return 0;
-        }
-
-        return std::abs((M_PIf - std::abs(this->getAngle()) / 2) / 2);
-    }
-
-    float Segment::get_gamma()
-    {
-        // Return half the difference between pi and the included arc angle //
-
-        if (this->bulge == 0)
-        {
-            return 0;
-        }
-
-        return (M_PIf - std::abs(this->getAngle())) / 2;
     }
 
     bool Segment::isSame(Segment seg)
@@ -329,7 +283,7 @@ namespace liblathe
 
     std::vector<Point> Segment::intersectCircleCircle(Segment seg, bool extend = false)
     {
-        // Find common circle points that lie on both finite arc sweeps //
+        // Find common circle points that lie on both finite arc sweeps, or on the full circles when extending //
 
         std::vector<Point> pts;
         Point c1 = this->getCentrePoint();
@@ -367,13 +321,13 @@ namespace liblathe
         float b = h / c_dist;
 
         Point pt1 = Point(p.X - b * (c2.Z - c1.Z), p.Z + b * (c2.X - c1.X));
-        if (this->pointOnSegment(pt1) && seg.pointOnSegment(pt1))
+        if ((this->pointOnSegment(pt1) && seg.pointOnSegment(pt1)) || extend)
         {
             pts.push_back(pt1);
         }
 
         Point pt2 = Point(p.X + b * (c2.Z - c1.Z), p.Z - b * (c2.X - c1.X));
-        if (this->pointOnSegment(pt2) && seg.pointOnSegment(pt2))
+        if ((this->pointOnSegment(pt2) && seg.pointOnSegment(pt2)) || extend)
         {
             pts.push_back(pt2);
         }
@@ -423,6 +377,79 @@ namespace liblathe
             // check if the pnt_ang falls between the start and end angles
             return this->crossesAxis(sa, ea, pnt_ang);
         }
+    }
+
+    std::vector<std::pair<Segment, bool>> Segment::splitAtBox(const BoundBox &box)
+    {
+        // Split at each crossing of the box edges and classify each piece by its midpoint //
+        constexpr double parameterTolerance = 1e-9;
+        constexpr double insideTolerance = 1e-5;
+        const ArcGeometry arc = this->prepareArc();
+        const bool isArc = arc.sweep != 0;
+        const double twoPi = 2 * M_PI;
+
+        auto at = [&](double t) {
+            if (!isArc)
+                return Point(start.X + (double(end.X) - start.X) * t, start.Z + (double(end.Z) - start.Z) * t);
+            const double angle = arc.startAngle + arc.direction * arc.sweep * t;
+            return Point(arc.centre.X + arc.radius * std::cos(angle), arc.centre.Z + arc.radius * std::sin(angle));
+        };
+
+        std::vector<double> cuts;
+        if (!isArc)
+        {
+            const double dx = double(end.X) - start.X;
+            const double dz = double(end.Z) - start.Z;
+            for (double x : {double(box.XMin), double(box.XMax)})
+                if (dx != 0)
+                    cuts.push_back((x - start.X) / dx);
+            for (double z : {double(box.ZMin), double(box.ZMax)})
+                if (dz != 0)
+                    cuts.push_back((z - start.Z) / dz);
+        }
+        else
+        {
+            std::vector<double> angles;
+            for (double x : {double(box.XMin), double(box.XMax)})
+            {
+                const double ratio = (x - arc.centre.X) / arc.radius;
+                if (ratio >= -1 && ratio <= 1)
+                    angles.insert(angles.end(), {std::acos(ratio), -std::acos(ratio)});
+            }
+            for (double z : {double(box.ZMin), double(box.ZMax)})
+            {
+                const double ratio = (z - arc.centre.Z) / arc.radius;
+                if (ratio >= -1 && ratio <= 1)
+                    angles.insert(angles.end(), {std::asin(ratio), M_PI - std::asin(ratio)});
+            }
+            for (double angle : angles)
+            {
+                const double turned = std::fmod(arc.direction * (angle - arc.startAngle), twoPi);
+                cuts.push_back((turned < 0 ? turned + twoPi : turned) / arc.sweep);
+            }
+        }
+
+        std::vector<double> params{0.0};
+        std::sort(cuts.begin(), cuts.end());
+        for (double t : cuts)
+            if (t > params.back() + parameterTolerance && t < 1 - parameterTolerance)
+                params.push_back(t);
+        params.push_back(1.0);
+
+        std::vector<std::pair<Segment, bool>> pieces;
+        for (size_t index = 0; index + 1 < params.size(); ++index)
+        {
+            const double t0 = params[index];
+            const double t1 = params[index + 1];
+            const Point middle = at((t0 + t1) / 2);
+            const bool inside = middle.X >= box.XMin - insideTolerance && middle.X <= box.XMax + insideTolerance &&
+                                middle.Z >= box.ZMin - insideTolerance && middle.Z <= box.ZMax + insideTolerance;
+            const Point pieceStart = index == 0 ? start : at(t0);
+            const Point pieceEnd = index + 2 == params.size() ? end : at(t1);
+            const float pieceBulge = isArc ? std::copysign(std::tan((t1 - t0) * arc.sweep / 4), double(bulge)) : 0;
+            pieces.emplace_back(Segment(pieceStart, pieceEnd, pieceBulge), inside);
+        }
+        return pieces;
     }
 
     Point Segment::closestPoint(Point point)

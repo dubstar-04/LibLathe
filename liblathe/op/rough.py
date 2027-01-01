@@ -5,9 +5,14 @@ from liblathe.op.base import Direction
 from liblathe.base.point import Point
 from liblathe.base.boundbox import BoundBox
 from liblathe.base.segment import Segment
-from liblathe.base.segmentgroup import SegmentGroup
+from liblathe.base.segmentgroup import (
+    SegmentGroup,
+    rough_profile_intervals_below,
+    rough_profile_offset,
+    rough_profile_value_at,
+    rough_profile_walls,
+)
 from liblathe.gcode.path import RoutingDirection
-from liblathe.op.reachable_profile import ReachableProfile
 
 # Keeps the sampled tool-origin limit reachable from outside the part.
 _PROFILE_CLEARANCE = 0.01
@@ -30,7 +35,7 @@ class RoughOP(liblathe.op.base.BaseOP):
         if not isinstance(self.direction, Direction):
             raise ValueError("Rough direction must be a Direction enumeration member")
         tool_paths = []
-        defeature_result = self._defeature_profile_with_samples(self.allow_grooving)
+        defeature_result = self._defeature_profile_with_profile(self.allow_grooving)
         roughing_contour = defeature_result.contour
 
         # internal segment group to check if intersects the part. use a small offset to reduce false positives
@@ -44,7 +49,8 @@ class RoughOP(liblathe.op.base.BaseOP):
 
         # Keep the tool-origin limit reachable from outside the part and leave
         # the requested allowance using the sampled defeature profile.
-        profile = ReachableProfile(defeature_result.samples).offset(_PROFILE_CLEARANCE + self.stock_to_leave)
+        profile = rough_profile_offset(
+            defeature_result.profile, _PROFILE_CLEARANCE + self.stock_to_leave)
         if self.direction == Direction.RADIAL:
             tool_paths = self._generate_radial_paths(profile, internal_offset)
         else:
@@ -61,11 +67,11 @@ class RoughOP(liblathe.op.base.BaseOP):
         # the defeature scan starts above the part only when the containment extends past it;
         # otherwise the first sample lies against the part and the band above it is not clear
         clear_above = self.partSegmentGroup.boundbox().ZMax < z_max
+        first_z = min(profile.getSegments()[0].start.Z, z_max)
 
         for x_pos in self._stations(x_min, x_max, self.pass_offset):
             segment_group = SegmentGroup()
-            intervals = profile.intervals_below(x_pos)
-            first_z = min(profile.samples[0].Z, z_max)
+            intervals = rough_profile_intervals_below(profile, x_pos)
             # extend only an interval open at the start; a deeper groove interval stays behind its shoulder
             if intervals and intervals[0][0] >= first_z - 1e-6:
                 intervals[0] = (z_max, intervals[0][1])
@@ -117,7 +123,8 @@ class RoughOP(liblathe.op.base.BaseOP):
 
         # Containment limits the tool reference; the profile keeps the insert clear of the part.
         # Facing leaves room for the pull-off; grooving withdraws along the plunge.
-        z_low = max(self.containment.ZMin, profile.samples[-1].Z)
+        profile_segments = profile.getSegments()
+        z_low = max(self.containment.ZMin, profile_segments[-1].end.Z)
         if self.containment.ZMax < z_low - 1e-6:
             raise ValueError("Radial roughing containment does not reach the reachable profile")
         rise = 0.0 if self.allow_grooving else self._pull_off_rise()
@@ -137,13 +144,14 @@ class RoughOP(liblathe.op.base.BaseOP):
 
         x_min = self.containment.XMin
         x_max = self.containment.XMax
+        first = profile_segments[0].start
         tool_paths = []
         for z_pos, radial_limit in stations:
             if radial_limit is None:
-                if z_pos > profile.samples[0].Z:
-                    radial_limit = profile.samples[0].X
+                if z_pos > first.Z:
+                    radial_limit = first.X
                 else:
-                    radial_limit = profile.value_at(z_pos)
+                    radial_limit = rough_profile_value_at(profile, z_pos)
             end_x = max(x_min, radial_limit)
             if end_x >= x_max - 1e-6:
                 continue
@@ -241,24 +249,9 @@ class RoughOP(liblathe.op.base.BaseOP):
     def _radial_wall_stations(profile, z_high, z_low):
         """Return (Z, radial limit, toward wall) beside each abrupt wall in the reachable radius.
 
-        Samples run along -Z, so a rise is a wall on the -Z side and a fall is a wall
-        on the +Z side. Evenly spaced stations would otherwise stop short of either wall.
+        Evenly spaced stations would otherwise stop short of either wall.
         """
-        samples = profile.samples
-        threshold = SegmentGroup.offsetTolerance
-        stations = []
-        for index, (current, following) in enumerate(zip(samples, samples[1:])):
-            rising = following.X - current.X > threshold
-            continued_rise = index > 0 and current.X - samples[index - 1].X > threshold
-            if rising and not continued_rise and z_low <= current.Z <= z_high:
-                stations.append((current.Z, current.X, -1))
-
-            falling = current.X - following.X > threshold
-            continued_fall = (index + 2 < len(samples)
-                              and following.X - samples[index + 2].X > threshold)
-            if falling and not continued_fall and z_low <= following.Z <= z_high:
-                stations.append((following.Z, following.X, 1))
-        return stations
+        return [wall for wall in rough_profile_walls(profile) if z_low <= wall[0] <= z_high]
 
     def generateGCode(self):
         if self.direction == Direction.RADIAL:

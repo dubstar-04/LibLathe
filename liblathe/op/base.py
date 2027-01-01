@@ -33,6 +33,27 @@ class RetractMode(Enum):
 MAX_PECKS = 10000
 
 
+def peck_gap(peck_depth, retract_mode, reentry_gap, chip_break_retract, tool_size, depth):
+    """Validate a peck cycle and return the gap above each peck, or 0 without pecks.
+
+    The gap is the re-entry gap for full retracts and the chip-break retract for
+    partial retracts, both given in multiples of tool_size.
+    """
+    if not math.isfinite(peck_depth) or peck_depth < 0:
+        raise ValueError("Peck depth must be finite and non-negative")
+    if not isinstance(retract_mode, RetractMode):
+        raise ValueError("Retract mode must be a RetractMode enumeration member")
+    if not peck_depth:
+        return 0
+    multiplier = reentry_gap if retract_mode == RetractMode.FULL_RETRACT else chip_break_retract
+    gap = multiplier * tool_size
+    if not math.isfinite(gap) or gap <= 0:
+        raise ValueError("Peck re-entry gap / chip-break retract must be finite and positive")
+    if depth / peck_depth > MAX_PECKS:
+        raise ValueError("Peck depth would need more than {} pecks".format(MAX_PECKS))
+    return gap
+
+
 class BaseOP:
     """Base class for all turning operations."""
 
@@ -109,27 +130,16 @@ class BaseOP:
             planning = copy(self)
             planning.tool_paths = []
             planning.clearing_paths = []
-            planning.containment = BoundBox(Point(-self.containment.XMax, self.containment.ZMin),
-                                      Point(-self.containment.XMin, self.containment.ZMax))
+            planning.containment = self._reflect_bounds(self.containment, 0)
             if self.stock is not None:
-                planning.stock = BoundBox(
-                    Point(-self.stock.XMax, self.stock.ZMin),
-                    Point(-self.stock.XMin, self.stock.ZMax))
+                planning.stock = self._reflect_bounds(self.stock, 0)
             planning.partSegmentGroup = self.partSegmentGroup.reflectX()
             planning.tool = copy(self.tool)
             planning.tool.segmentGroup = self.tool.get_segmentgroup().reflectX()
             planning.tool.tool_rotation = 0
             planning.tool.side = ToolSide.NEAR
             commands = planning._get_gcode()
-            result = []
-            for command in commands:
-                parameters = dict(command.getParams())
-                for name in ("X", "I"):
-                    if name in parameters:
-                        parameters[name] = -parameters[name]
-                movement = {"G2": "G3", "G3": "G2", "G02": "G03", "G03": "G02"}.get(
-                    command.get_movement(), command.get_movement())
-                result.append(Command(movement, parameters))
+            result = self._reflect_commands(commands, 0)
             for name in ("tool_paths", "clearing_paths"):
                 physical_paths = getattr(self, name)
                 for group in getattr(planning, name):
@@ -169,33 +179,41 @@ class BaseOP:
         planning.inside_access = True
         planning.tool_paths = []
         planning.clearing_paths = []
-        planning.containment = BoundBox(
-            Point(frame_radius - limits.XMax, limits.ZMin),
-            Point(frame_radius - limits.XMin, limits.ZMax))
+        planning.containment = self._reflect_bounds(limits, frame_radius)
         planning.partSegmentGroup = self.partSegmentGroup.reflectX(frame_radius)
         if self.stock is not None:
-            planning.stock = BoundBox(
-                Point(frame_radius - self.stock.XMax, self.stock.ZMin),
-                Point(frame_radius - self.stock.XMin, self.stock.ZMax))
+            planning.stock = self._reflect_bounds(self.stock, frame_radius)
         planning.tool = copy(self.tool)
         planning.tool.segmentGroup = tool.reflectX()
         planning.tool.tool_rotation = 0
         planning.generatePath()
         commands = planning.generateGCode()
 
+        result = self._reflect_commands(commands, frame_radius)
+        for name in ("tool_paths", "clearing_paths"):
+            setattr(self, name, [group.reflectX(frame_radius)
+                                 for group in getattr(planning, name)])
+        return result
+
+    @staticmethod
+    def _reflect_bounds(bounds, radius):
+        reflect = (lambda x: -x) if radius == 0 else (lambda x: radius - x)
+        return BoundBox(Point(reflect(bounds.XMax), bounds.ZMin),
+                        Point(reflect(bounds.XMin), bounds.ZMax))
+
+    @staticmethod
+    def _reflect_commands(commands, radius):
         result = []
         for command in commands:
             parameters = dict(command.getParams())
             if "X" in parameters:
-                parameters["X"] = frame_radius - parameters["X"]
+                parameters["X"] = (-parameters["X"] if radius == 0
+                                   else radius - parameters["X"])
             if "I" in parameters:
                 parameters["I"] = -parameters["I"]
             movement = {"G2": "G3", "G3": "G2", "G02": "G03", "G03": "G02"}.get(
                 command.get_movement(), command.get_movement())
             result.append(Command(movement, parameters))
-        for name in ("tool_paths", "clearing_paths"):
-            setattr(self, name, [group.reflectX(frame_radius)
-                                 for group in getattr(planning, name)])
         return result
 
     def generatePath(self):
@@ -278,17 +296,17 @@ class BaseOP:
 
     def _defeature_profile(self, allow_grooving):
         """Return the simplified tool-accessible contour."""
-        return self._defeature_profile_with_samples(allow_grooving).contour
+        return self._defeature_profile_with_profile(allow_grooving).contour
 
-    def _defeature_profile_with_samples(self, allow_grooving):
-        """Return scan samples and contour without shortening the contact-space scan."""
+    def _defeature_profile_with_profile(self, allow_grooving):
+        """Return the certified contour and monotone roughing envelope."""
         tool = self.tool.get_segmentgroup()
         contact = tool.getRadialContactPoint()
         # Native defeature subtracts contact.Z and excludes its lower endpoint.
         scan_min = self.containment.ZMin + min(0, contact.Z) - 2 * SegmentGroup.defeatureResolution
         scan = BoundBox(Point(self.containment.XMin, scan_min),
                         Point(self.containment.XMax, self.containment.ZMax))
-        return self.partSegmentGroup.defeatureWithSamples(scan, tool, allow_grooving)
+        return self.partSegmentGroup.defeatureWithProfile(scan, tool, allow_grooving)
 
     def generateGCode(self):
         """Route contained passes from outermost to innermost."""
@@ -341,42 +359,25 @@ class BaseOP:
         self.partSegmentGroup.validateToolSweep(self.tool.get_segmentgroup(), start, end)
         group.addSegment(Segment(start, end))
 
-    @staticmethod
-    def _clip(segment, x_min, x_max, z_low, z_high):
-        """Return the part of a line segment inside the X and Z limits, or None."""
-        if segment.bulge != 0:
-            raise ValueError("Containment clipping requires line segments")
-        start, end = segment.start, segment.end
-        t_start, t_end = 0.0, 1.0
-        for delta, room in ((end.X - start.X, x_max - start.X), (start.X - end.X, start.X - x_min),
-                            (end.Z - start.Z, z_high - start.Z), (start.Z - end.Z, start.Z - z_low)):
-            if abs(delta) < 1e-12:
-                if room < 0:
-                    return None
-            elif delta > 0:
-                t_end = min(t_end, room / delta)
-            else:
-                t_start = max(t_start, room / delta)
-        if t_end - t_start <= 1e-9:
-            return None
-        return Segment(start.lerp(end, t_start), start.lerp(end, t_end))
-
     def _clip_path(self, group, limits=None):
-        """Clip an offset polyline, keeping disconnected strokes separate."""
+        """Clip a contour to the limits, keeping disconnected strokes separate."""
         if limits is None:
             limits = self.containment
         strokes = []
         stroke = SegmentGroup()
         previous = None
         for segment in group.getSegments():
-            clipped = self._clip(segment, limits.XMin, limits.XMax, limits.ZMin, limits.ZMax)
-            if clipped is None or (previous is not None and not previous.end.isSame(clipped.start)):
-                if stroke.count():
+            for piece, inside in segment.splitAtBox(limits):
+                if inside:
+                    if (stroke.count()
+                            and not previous.end.isSame(piece.start)):
+                        strokes.append(stroke)
+                        stroke = SegmentGroup()
+                    stroke.addSegment(piece)
+                elif stroke.count():
                     strokes.append(stroke)
                     stroke = SegmentGroup()
-            if clipped is not None:
-                stroke.addSegment(clipped)
-            previous = clipped
+                previous = piece if inside else None
         if stroke.count():
             strokes.append(stroke)
         return strokes

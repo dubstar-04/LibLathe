@@ -176,26 +176,27 @@ class test_segment(unittest.TestCase):
         arcSegmentLength = self.arcSegment1.getLength()
         self.assertAlmostEqual(arcSegmentLength, 19.36056, 5)
 
-    def test_getEta(self):
-        eta = self.lineSegment1.getEta()
-        self.assertAlmostEqual(eta, math.pi / 2, 5)
+    def test_splitAtBox_lines(self):
+        box = BoundBox(Point(0, 0), Point(10, 10))
+        pieces = Segment(Point(0, -2), Point(0, 12)).splitAtBox(box)
+        self.assertEqual([inside for _, inside in pieces], [False, True, False])
+        self.assertTrue(pieces[1][0].start.isSame(Point(0, 0)))
+        self.assertTrue(pieces[1][0].end.isSame(Point(0, 10)))
+        # outside, and touching only a corner
+        for segment in (Segment(Point(-1, 0), Point(-1, 10)), Segment(Point(-1, 1), Point(1, -1))):
+            self.assertFalse(any(inside for _, inside in segment.splitAtBox(box)))
 
-        arcEta = self.arcSegment1.getEta()
-        self.assertAlmostEqual(arcEta, abs(math.radians(self.arc1_angle / 2)), 5)
-
-    def test_getEpsilon(self):
-        epsilon = self.lineSegment1.getEpsilon()
-        self.assertEqual(epsilon, 0)
-
-        arcEpsilon = self.arcSegment1.getEpsilon()
-        self.assertAlmostEqual(arcEpsilon, abs(math.radians(self.arc1_angle / 4)), 5)
-
-    def test_getPhi(self):
-        phi = self.lineSegment1.getPhi()
-        self.assertEqual(phi, 0)
-
-        arcPhi = self.arcSegment1.getPhi()
-        self.assertAlmostEqual(arcPhi, 0.91217, 5)
+    def test_splitAtBox_arc(self):
+        arc = Segment(Point(10, 0), Point(-10, 0), 1)
+        pieces = arc.splitAtBox(BoundBox(Point(-5, -100), Point(5, 100)))
+        self.assertEqual([inside for _, inside in pieces], [False, True, False])
+        middle = pieces[1][0]
+        self.assertAlmostEqual(middle.start.X, 5, 5)
+        self.assertAlmostEqual(middle.end.X, -5, 5)
+        self.assertAlmostEqual(abs(middle.start.Z), math.sqrt(75), 5)
+        self.assertAlmostEqual(middle.bulge, math.tan(math.radians(15)), 5)
+        self.assertTrue(pieces[0][0].start.isSame(arc.start))
+        self.assertTrue(pieces[-1][0].end.isSame(arc.end))
 
     def test_isSame(self):
         lineComparison = self.lineSegment1.isSame(self.lineSegment1)
@@ -263,6 +264,19 @@ class test_segment(unittest.TestCase):
         # no intersection
         pts = self.arcSegment1.intersect(self.arcSegment2Intersect)
         self.assertTrue(len(pts) == 0)
+
+    def test_intersect_arc_arc_extend(self):
+        # quarter arcs on circles centred at (0, 0) and (6, 0), radius 5,
+        # facing away from each other; the circles cross at (3, +/-4)
+        quarter = math.tan(math.radians(90 / 4))
+        arc1 = Segment(Point(-5, 0), Point(0, 5), quarter)
+        arc2 = Segment(Point(11, 0), Point(6, 5), -quarter)
+
+        self.assertEqual(len(arc1.intersect(arc2, False)), 0)
+
+        pts = arc1.intersect(arc2, True)
+        self.assertEqual(len(pts), 2)
+        self.assertEqual(sorted((round(pt.X, 4), round(pt.Z, 4)) for pt in pts), [(3, -4), (3, 4)])
 
     def test_pointOnSegment(self):
         # Line Segments

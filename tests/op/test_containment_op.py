@@ -29,12 +29,12 @@ def test_defeature_scan_covers_reference_depth(operation_type, axial_shift):
     results = []
 
     def observe(bounds, insert, allow_grooving):
-        result = original.defeatureWithSamples(bounds, insert, allow_grooving)
+        result = original.defeatureWithProfile(bounds, insert, allow_grooving)
         results.append(result)
         return result
 
     operation.partSegmentGroup = Mock(wraps=original)
-    operation.partSegmentGroup.defeatureWithSamples.side_effect = observe
+    operation.partSegmentGroup.defeatureWithProfile.side_effect = observe
     operation.generatePath()
     assert len(results) == 1
     required_depth = min(-15, -15 - tool.get_segmentgroup().boundbox().ZMin)

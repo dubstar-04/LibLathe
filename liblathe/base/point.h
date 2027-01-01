@@ -35,9 +35,7 @@ namespace liblathe
         bool isSame(Point pt);
         Point sub(Point pt);
         Point add(Point pt);
-        Point multiply(float val);
         Point lerp(Point pt, float t);
-        Point normaliseTo(Point pt);
         Point rotate(Point center, float angle);
         Point mid(Point pt);
         Point project(float angle, float distance);

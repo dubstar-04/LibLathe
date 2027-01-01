@@ -6,7 +6,7 @@ from liblathe.base.point import Point
 from liblathe.base.segment import Segment
 from liblathe.base.segmentgroup import SegmentGroup
 from liblathe.gcode.command import Command
-from liblathe.op.base import MAX_PECKS, BaseOP, RetractMode
+from liblathe.op.base import MAX_PECKS, BaseOP, RetractMode, peck_gap
 from liblathe.tool.drill import Drill
 
 
@@ -62,19 +62,8 @@ class DrillOP(BaseOP):
             raise ValueError("Cannot represent drill-tip compensation at coordinate precision")
         if max(bounds.ZMax - final_depth, bounds.ZMax - final.Z) > self.tool.length:
             raise ValueError("Drilling depth exceeds the tool length")
-        if not math.isfinite(self.peck_depth) or self.peck_depth < 0:
-            raise ValueError("Peck depth must be finite and non-negative")
-        if not isinstance(self.retract_mode, RetractMode):
-            raise ValueError("Retract mode must be a RetractMode enumeration member")
-        gap = 0
-        if self.peck_depth:
-            multiplier = (self.reentry_gap_diameters if self.retract_mode == RetractMode.FULL_RETRACT
-                          else self.chip_break_retract_diameters)
-            gap = multiplier * self.tool.diameter
-            if not math.isfinite(gap) or gap <= 0:
-                raise ValueError("Peck re-entry gap / chip-break retract must be finite and positive")
-            if (bounds.ZMax - final.Z) / self.peck_depth > MAX_PECKS:
-                raise ValueError("Peck depth would need more than {} pecks".format(MAX_PECKS))
+        gap = peck_gap(self.peck_depth, self.retract_mode, self.reentry_gap_diameters,
+                       self.chip_break_retract_diameters, self.tool.diameter, bounds.ZMax - final.Z)
 
         previous = Point(0, bounds.ZMax)
         start = previous

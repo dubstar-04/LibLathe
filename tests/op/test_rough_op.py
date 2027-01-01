@@ -8,7 +8,8 @@ from liblathe.gcode.command import Command
 from liblathe.base.boundbox import BoundBox
 from liblathe.base.point import Point
 from liblathe.base.segment import Segment
-from liblathe.base.segmentgroup import SegmentGroup, StockPreview
+from liblathe.base.segmentgroup import SegmentGroup
+from liblathe.base.stockpreview import StockPreview
 from liblathe.tool.tool import Tool, ToolSide
 
 
@@ -254,7 +255,7 @@ class test_RoughOP(unittest.TestCase):
         # A -Z lead-out never rises off the face, so only the +Z fallback can escape.
         operation.leadout_angle = math.pi
         end = operation.tool_paths[-1].getSegments()[0].end
-        part = operation._defeature_profile_with_samples(False).contour.offset(-0.1)
+        part = operation._defeature_profile_with_profile(False).contour.offset(-0.1)
         pull_off = operation._radial_pull_off(end, operation.tool.get_segmentgroup(), part)
         self.assertAlmostEqual(pull_off.X, end.X, delta=1e-5)
         self.assertGreater(pull_off.Z, end.Z)
@@ -273,11 +274,11 @@ class test_RoughOP(unittest.TestCase):
                             (15, -20), (15, -40), (0, -40)]
                 operation.addPartSegments([Segment(Point(*a), Point(*b))
                                            for a, b in zip(vertices, vertices[1:])])
-                tool_vertices = [(tool_x_shift, 0), (tool_x_shift, -2),
-                                 (2 + tool_x_shift, -2), (2 + tool_x_shift, 0)]
+                tool_vertices = [Point(tool_x_shift, 0), Point(tool_x_shift, -2),
+                                 Point(2 + tool_x_shift, -2), Point(2 + tool_x_shift, 0)]
                 tool = Tool()
                 tool.set_tool_from_segments([
-                    Segment(Point(*a), Point(*b))
+                    Segment(a, b)
                     for a, b in zip(tool_vertices, tool_vertices[1:] + tool_vertices[:1])])
                 operation.add_tool(tool)
 
@@ -285,8 +286,7 @@ class test_RoughOP(unittest.TestCase):
                 moves = [command for command in commands if "X" in command.getParams()]
                 local_x = operation.containment.XMax - tool_x_shift + operation.clearance
                 global_x = max(stock_radius or 0, 18) - tool_x_shift + operation.clearance
-                snapshot = StockPreview([(0, -40), (stock_radius or 30, -40),
-                                         (stock_radius or 30, 0), (0, 0)])
+                snapshot = StockPreview(BoundBox(Point(0, -40), Point(stock_radius or 30, 0)))
                 cut_indices = []
                 for group in operation.tool_paths:
                     cut = group.getSegments()[0]
@@ -300,10 +300,10 @@ class test_RoughOP(unittest.TestCase):
                     self.assertAlmostEqual(withdrawal["Z"], cut.end.Z)
                     self.assertAlmostEqual(withdrawal["X"], operation.containment.XMax)
                     snapshot.remove_feeds(
-                        tool_vertices, [(cut.start.X, cut.start.Z, cut.end.X, cut.end.Z)])
+                        tool_vertices, [Segment(cut.start, cut.end)])
                     remaining = snapshot.area
                     snapshot.remove_feeds(
-                        tool_vertices, [(cut.end.X, cut.end.Z, withdrawal["X"], withdrawal["Z"])])
+                        tool_vertices, [Segment(cut.end, Point(withdrawal["X"], withdrawal["Z"]))])
                     self.assertAlmostEqual(snapshot.area, remaining, delta=1e-9)
                     # the final radial retract merges straight through local clearance
                     expected_x = global_x if group is operation.tool_paths[-1] else local_x

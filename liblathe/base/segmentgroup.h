@@ -37,18 +37,15 @@ namespace liblathe
         SegmentGroup reflectX(double radius = 0) const;
         // C++ accessor without copying geometry; throws invalid_argument if empty.
         const Point &getStartPoint() const;
-        void extend(SegmentGroup segmentgroup);
+        void extend(const SegmentGroup &segmentgroup);
         int count();
         BoundBox boundbox();
         Point getRadialContactPoint();
-        bool intersectsGroup(SegmentGroup segmentGroup);
+        bool intersectsGroup(const SegmentGroup &segmentGroup);
         // Throws invalid_argument for empty geometry or nonfinite offsets,
         // runtime_error if fewer than two distinct contour points are produced or
         // connecting chords cannot be certified within offsetTolerance.
         SegmentGroup offset(float step_over, bool extend_start = false);
-        // C++ extraction/simplification guard; empty and single-point contours are
-        // handled separately by offset(). Does not certify contour completeness.
-        void validateOffsetContour(const std::vector<Point> &points, float offset);
         // Reject colliding or uncertifiable insert translations against this axis-closed region //
         void validateToolSweep(SegmentGroup tool, Point start, Point end);
         void validateToolSweeps(const SegmentGroup &tool,
@@ -56,8 +53,8 @@ namespace liblathe
         // Return the start of the furthest certified translation of a clear sweep along offset //
         Point translateToContact(const SegmentGroup &tool, Point start, Point end, Point offset);
         SegmentGroup defeature(BoundBox stock, SegmentGroup tool, bool allow_grooving);
-        DefeatureResult defeatureWithSamples(BoundBox stock, SegmentGroup tool,
-                                              bool allow_grooving);
+        DefeatureResult defeatureWithProfile(BoundBox stock, SegmentGroup tool,
+                                             bool allow_grooving);
         // Throws invalid_argument for nonfinite geometry or segments that are not
         // connected end to start within connectionTolerance.
         void validate();
@@ -107,18 +104,21 @@ namespace liblathe
             void validateChord(Point start, Point end, float offset) const;
             void validateToolSweep(const PreparedGeometry &tool, Point start, Point end) const;
             void validateToolSweepSpan(const PreparedGeometry &tool, Point start, Point end) const;
+            bool sweepIsClear(const PreparedGeometry &tool, Point start, Point end) const;
         };
+        class DefeatureScan;
+        DefeatureResult defeatureImpl(BoundBox stock, SegmentGroup tool,
+                                      bool allow_grooving, bool includeProfile);
         PreparedGeometry prepareGeometry();
         std::vector<Segment> segments;
         std::array<Segment, 3> axisClosure();
-        void rdp(std::vector<Point> &points, float tolerance, std::vector<Point> &out);
         SegmentGroup copy();
     };
 
     struct DefeatureResult
     {
         SegmentGroup contour;
-        std::vector<Point> samples;
+        SegmentGroup profile;
     };
 
 }

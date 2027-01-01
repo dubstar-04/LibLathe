@@ -1,7 +1,7 @@
 import math
 
 import liblathe.op.base
-from liblathe.op.base import MAX_PECKS, RetractMode
+from liblathe.op.base import RetractMode, peck_gap
 from liblathe.base.point import Point
 from liblathe.base.segment import Segment
 from liblathe.base.segmentgroup import SegmentGroup
@@ -58,29 +58,17 @@ class PartoffOP(liblathe.op.base.BaseOP):
             raise ValueError("Tool reference must lie within the tool's axial extent")
         # Place the tool's +Z edge on the face so the whole tool stays on the stock side.
         z = face - tool_bounds.ZMax
-        self._validate_pecking(limits.XLength(), tool_bounds.ZLength())
+        self._peck_gap()
 
         segmentgroup = SegmentGroup()
         segmentgroup.addSegment(Segment(Point(limits.XMax, z), Point(limits.XMin, z)))
         self.tool_paths.append(segmentgroup)
 
-    def _validate_pecking(self, depth, width):
-        if not math.isfinite(self.peck_depth) or self.peck_depth < 0:
-            raise ValueError("Peck depth must be finite and non-negative")
-        if not isinstance(self.retract_mode, RetractMode):
-            raise ValueError("Retract mode must be a RetractMode enumeration member")
-        if not self.peck_depth:
-            return
-        gap = self._peck_gap() * width
-        if not math.isfinite(gap) or gap <= 0:
-            raise ValueError("Peck re-entry gap / chip-break retract must be finite and positive")
-        if depth / self.peck_depth > MAX_PECKS:
-            raise ValueError("Peck depth would need more than {} pecks".format(MAX_PECKS))
-
     def _peck_gap(self):
-        """Return the gap above the last peck, in tool widths, for the retract mode."""
-        return (self.reentry_gap_widths if self.retract_mode == RetractMode.FULL_RETRACT
-                else self.chip_break_retract_widths)
+        """Validate the peck cycle and return the gap above each peck."""
+        return peck_gap(self.peck_depth, self.retract_mode, self.reentry_gap_widths,
+                        self.chip_break_retract_widths,
+                        self.tool.get_segmentgroup().boundbox().ZLength(), self.containment.XLength())
 
     def generateGCode(self):
         """Generate Gcode for the op segments"""
@@ -101,7 +89,7 @@ class PartoffOP(liblathe.op.base.BaseOP):
                      and abs(command.getParams()["X"] - cut.end.X) <= TOLERANCE
                      and abs(command.getParams()["Z"] - cut.end.Z) <= TOLERANCE)
         feed = commands[index].getParams()["F"]
-        gap = self._peck_gap() * self.tool.get_segmentgroup().boundbox().ZLength()
+        gap = self._peck_gap()
         stations = self._stations_descending(cut.start.X, cut.end.X, self.peck_depth)[1:]
         pecks = []
         for station in stations[:-1]:

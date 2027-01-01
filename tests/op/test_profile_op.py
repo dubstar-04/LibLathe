@@ -323,15 +323,19 @@ class test_ProfileOP(unittest.TestCase):
         self.assertTrue(strokes[1].getSegments()[0].start.isSame(Point(10, 5)))
         self.assertTrue(strokes[1].getSegments()[-1].end.isSame(Point(5, 0)))
 
-    def test_clipping_keeps_boundary_lines_and_omits_outside_or_tangent_lines(self):
-        bounds = (0, 10, 0, 10)
-        edge = self.op._clip(Segment(Point(0, -2), Point(0, 12)), *bounds)
-        self.assertTrue(edge.start.isSame(Point(0, 0)))
-        self.assertTrue(edge.end.isSame(Point(0, 10)))
-        self.assertIsNone(self.op._clip(Segment(Point(-1, 0), Point(-1, 10)), *bounds))
-        self.assertIsNone(self.op._clip(Segment(Point(-1, 1), Point(1, -1)), *bounds))
-        with self.assertRaisesRegex(ValueError, "line segments"):
-            self.op._clip(Segment(Point(0, 0), Point(10, 10), 0.5), *bounds)
+    def test_clipping_splits_disconnected_segments_inside_containment(self):
+        self.op.add_containment(BoundBox(Point(0, 0), Point(10, 10)))
+        group = SegmentGroup()
+        group.addSegment(Segment(Point(2, 9), Point(2, 3)))
+        group.addSegment(Segment(Point(7, 9), Point(7, 3)))
+
+        strokes = self.op._clip_path(group)
+
+        self.assertEqual(len(strokes), 2)
+        self.assertTrue(strokes[0].getSegments()[0].start.isSame(Point(2, 9)))
+        self.assertTrue(strokes[0].getSegments()[-1].end.isSame(Point(2, 3)))
+        self.assertTrue(strokes[1].getSegments()[0].start.isSame(Point(7, 9)))
+        self.assertTrue(strokes[1].getSegments()[-1].end.isSame(Point(7, 3)))
 
     def test_wholly_excluded_offsets_produce_no_cutting_strokes(self):
         self.op.add_containment(BoundBox(Point(20, -30), Point(25, -10)))

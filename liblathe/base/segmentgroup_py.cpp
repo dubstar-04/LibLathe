@@ -2,18 +2,9 @@
 #include <pybind11/stl.h>
 
 #include "segmentgroup.h"
-#include "stockstate.h"
+#include "roughprofile.h"
 
 namespace py = pybind11;
-
-using Vertices = std::vector<std::pair<double, double>>;
-
-static stock_preview::Polygon toPolygon(const Vertices& vertices)
-{
-     stock_preview::Polygon polygon;
-     for (auto vertex : vertices) polygon.push_back({vertex.first, vertex.second});
-     return polygon;
-}
 
 PYBIND11_MODULE(segmentgroup, m)
 {
@@ -23,59 +14,11 @@ PYBIND11_MODULE(segmentgroup, m)
      // optional module docstring
      m.doc() = "segmentgroup Class";
 
-     py::class_<stock_preview::StockState>(m, "StockPreview")
-         .def(py::init([](const Vertices& vertices) {
-              return stock_preview::StockState(toPolygon(vertices));
-         }))
-         .def("copy", [](const stock_preview::StockState& state) { return state; })
-         .def("remove_feeds", [](stock_preview::StockState& state,
-                                const Vertices& vertices,
-                                const std::vector<std::array<double, 4>>& moves) {
-              const stock_preview::Polygon tool = stock_preview::convex(toPolygon(vertices));
-              auto result = state;
-              for (auto move : moves)
-                   result.sweep(tool, {move[0], move[1]}, {move[2], move[3]});
-              state = std::move(result);
-         })
-         .def("polygons", [](const stock_preview::StockState& state) {
-              std::vector<std::vector<std::pair<double, double>>> result;
-              for (const auto& polygon : state.polygons()) {
-                   std::vector<std::pair<double, double>> vertices;
-                   for (auto point : polygon) vertices.emplace_back(point.x, point.z);
-                   result.push_back(std::move(vertices));
-              }
-              return result;
-         })
-         .def("edges", [](const stock_preview::StockState& state) {
-              std::vector<std::array<double, 4>> result;
-              for (auto edge : state.boundary())
-                   result.push_back({edge.start.x, edge.start.z, edge.end.x, edge.end.z});
-              return result;
-         })
-         .def("is_clear", [](const stock_preview::StockState& state, const Vertices& vertices,
-                             const std::array<double, 4>& move, double gap, double chord_error) {
-              return state.isClear(toPolygon(vertices), {move[0], move[1]}, {move[2], move[3]},
-                                   gap, chord_error);
-         }, py::arg("tool"), py::arg("move"), py::arg("gap"), py::arg("chord_error") = 0.0,
-            "True when the tool, and the tool grown by gap, move without reaching new "
-            "material and the grown tool ends clear of all material. chord_error grows "
-            "both to cover a sampled outline. Non-convex tools raise ValueError.")
-         .def_static("is_convex", [](const Vertices& vertices) {
-              try {
-                   stock_preview::convex(toPolygon(vertices));
-                   return true;
-              } catch (const std::invalid_argument&) {
-                   return false;
-              }
-         }, "True when the vertices form a convex polygon the stock can sweep.")
-         .def_property_readonly("area", &stock_preview::StockState::materialArea)
-         .def_property_readonly("uncertain_retentions", &stock_preview::StockState::retainedUncertain);
-
          py::class_<DefeatureResult>(m, "DefeatureResult")
              .def_readonly("contour", &DefeatureResult::contour,
                           "Collision-free simplified contour with certified connectors.")
-             .def_readonly("samples", &DefeatureResult::samples,
-                          "Accepted radial scan origins before connector construction and simplification.");
+             .def_readonly("profile", &DefeatureResult::profile,
+                          "Conservative monotone roughing envelope as a lines-only SegmentGroup.");
 
      // bindings to segmentgroup class
      py::class_<SegmentGroup>(m, "SegmentGroup")
@@ -114,8 +57,8 @@ PYBIND11_MODULE(segmentgroup, m)
               "Raises RuntimeError for detected zero-width branches, uncertifiable "
               "chords or fewer than two contour points. Does not guarantee completeness.")
          .def("defeature", &SegmentGroup::defeature)
-         .def("defeatureWithSamples", &SegmentGroup::defeatureWithSamples,
-              "Return the defeatured contour and accepted radial scan origins.")
+         .def("defeatureWithProfile", &SegmentGroup::defeatureWithProfile,
+              "Return the defeatured contour and conservative roughing envelope.")
          .def("validateToolSweep", &SegmentGroup::validateToolSweep,
               "Certify full-insert clearance throughout a straight translation. "
               "Raise RuntimeError for collisions or uncertifiable sweeps.")
@@ -138,4 +81,13 @@ PYBIND11_MODULE(segmentgroup, m)
               "Classify a point against the profile closed along the axis. "
               "Closed profiles add no edges; endpoints at the same Z close directly. "
               "Boundary points count as inside; empty geometry raises ValueError.");
+
+     m.def("rough_profile_from_samples", &roughprofile::fromSamples, py::arg("samples"),
+           "Widen abrupt radial walls in a strictly descending, lines-only sampled SegmentGroup.");
+     m.def("rough_profile_offset", &roughprofile::offset, py::arg("profile"), py::arg("distance"));
+     m.def("rough_profile_intervals_below", &roughprofile::intervalsBelow,
+           py::arg("profile"), py::arg("radial_limit"));
+     m.def("rough_profile_value_at", &roughprofile::valueAt,
+           py::arg("profile"), py::arg("axial_position"));
+     m.def("rough_profile_walls", &roughprofile::walls, py::arg("profile"));
 }

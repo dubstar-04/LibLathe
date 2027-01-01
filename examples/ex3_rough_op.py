@@ -21,7 +21,8 @@ from liblathe.base.boundbox import BoundBox
 from liblathe.base.point import Point
 from liblathe.op.rough import RoughOP
 from liblathe.base.segment import Segment
-from liblathe.base.segmentgroup import SegmentGroup, StockPreview
+from liblathe.base.segmentgroup import SegmentGroup
+from liblathe.base.stockpreview import StockPreview
 from liblathe.debug.plot import Plot
 from liblathe.debug.debug import Debug
 from liblathe.tool.tool import Tool
@@ -32,25 +33,6 @@ def group(edges):
     for x0, z0, x1, z1 in edges:
         result.addSegment(Segment(Point(x0, z0), Point(x1, z1)))
     return result
-
-
-def sample_tool(segments, tolerance=0.005):
-    """Approximate curved insert edges with inscribed chords for the guide."""
-    points = []
-    for edge in segments:
-        if not edge.bulge:
-            points.append((edge.start.X, edge.start.Z))
-            continue
-        centre = edge.getCentrePoint()
-        radius = edge.getRadius()
-        sweep = -4 * math.atan(edge.bulge)
-        angle = math.atan2(edge.start.Z - centre.Z, edge.start.X - centre.X)
-        step = 2 * math.acos(max(-1, 1 - tolerance / radius))
-        count = max(1, math.ceil(abs(sweep) / step))
-        for i in range(count):
-            a = angle + sweep * i / count
-            points.append((centre.X + radius * math.cos(a), centre.Z + radius * math.sin(a)))
-    return points
 
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -97,25 +79,23 @@ tool.set_tool_from_string('DCMT070204R')
 roughOP.add_tool(tool)
 gcode = roughOP.getGCode()
 
-insert = sample_tool(tool.get_segmentgroup().getSegments())
+insert, _ = tool.get_segmentgroup().sampleOutline(math.pi / 36)
 moves = []
 previous = None
 for command in gcode:
     params = command.getParams()
     if "X" not in params or "Z" not in params:
         continue
-    current = (params["X"], params["Z"])
+    current = Point(params["X"], params["Z"])
     if previous is not None:
         if command.get_movement() in ("G2", "G3"):
             raise ValueError("The stock guide supports straight feeds only")
         if command.get_movement() == "G1":
-            moves.append((*previous, *current))
+            moves.append(Segment(previous, current))
     previous = current
 
 bounds = roughOP.stock
-stock = [(bounds.XMin, bounds.ZMin), (bounds.XMax, bounds.ZMin),
-         (bounds.XMax, bounds.ZMax), (bounds.XMin, bounds.ZMax)]
-original_stock = StockPreview(stock)
+original_stock = StockPreview(bounds)
 remaining = original_stock.copy()
 remaining.remove_feeds(insert, moves)
 edges = remaining.edges()
@@ -129,8 +109,7 @@ stock_plot.image_name = "rough_remaining_stock"
 stock_plot.image_type = ".png"
 stock_plot.set_background_colour((245, 245, 245))
 stock_plot.set_path_colour("G1", (150, 90, 15))
-stock_plot.backplot([group(edges), group([
-    (*a, *b) for a, b in zip(stock, stock[1:] + stock[:1])])])
+stock_plot.backplot([group(edges), group(original_stock.edges())])
 print("Remaining stock plot:", args.output / "rough_remaining_stock.png")
 print("Remaining area:", remaining.area, "square model units;",
       "uncertain retained cuts:", remaining.uncertain_retentions)
