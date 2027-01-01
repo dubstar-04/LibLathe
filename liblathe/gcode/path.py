@@ -14,8 +14,9 @@ MAX_ARC_STEP = math.pi / 36
 def uncut_stock(limits, tool, tool_bounds):
     """Return (outline, chord_error, stock) for tracking what a path's own feeds have cut.
 
-    Stock starts solid over the insert's reach around the containment and only
-    straight feeds remove it, so it never shows more cleared material than was cut.
+    Stock starts solid over the containment and the insert's reach below and behind
+    it, and only straight feeds remove it, so it never shows more cleared material
+    than was cut. Beyond the outer radius and front face is air, as for rapids.
     Non-convex inserts return no stock, keeping every withdrawal a feed.
     """
     points, sagitta = tool.sampleOutline(MAX_ARC_STEP)
@@ -26,7 +27,7 @@ def uncut_stock(limits, tool, tool_bounds):
     x_min = limits.XMin + tool_bounds.XMin - margin
     x_max = limits.XMax + margin
     z_min = limits.ZMin + tool_bounds.ZMin - margin
-    z_max = limits.ZMax + tool_bounds.ZMax + margin
+    z_max = limits.ZMax + margin
     stock = StockPreview([(x_min, z_min), (x_max, z_min), (x_max, z_max), (x_min, z_max)])
     return outline, sagitta, stock
 

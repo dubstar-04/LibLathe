@@ -274,6 +274,17 @@ class test_Path(unittest.TestCase):
         self.assertEqual(withdrawal.get_movement(), 'G1')
         self.assertAlmostEqual(withdrawal.getParams()['X'], self.operation.containment.XMax)
 
+    def test_withdrawal_at_containment_front_is_rapid(self):
+        # a facing pass in air ahead of the part; past the containment front is air
+        passes = SegmentGroup()
+        passes.addSegment(Segment(Point(12, 0.5), Point(1, 0.5)))
+        passes.addSegment(Segment(Point(1, 0.5), Point(1.5, 1)))
+        self.path.fromSegmentGroup(self.operation, passes, protect_part=True)
+        moves = [command for command in self.path.commands if 'X' in command.getParams()]
+        index = next(index for index, command in enumerate(moves)
+                     if Point(command.getParams()['X'], command.getParams()['Z']).isSame(Point(1.5, 1)))
+        self.assertEqual(moves[index + 1].get_movement(), 'G0')
+
     def test_failed_routing_does_not_cache_uncut_stock(self):
         self.sweep.side_effect = RuntimeError
         with self.assertRaises(ValueError):
