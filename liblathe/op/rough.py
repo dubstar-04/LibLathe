@@ -121,7 +121,16 @@ class RoughOP(liblathe.op.base.BaseOP):
         if self.containment.ZMax < z_low - 1e-6:
             raise ValueError("Radial roughing containment does not reach the reachable profile")
         rise = 0.0 if self.allow_grooving else self._pull_off_rise()
-        z_high = max(z_low, self.containment.ZMax - rise)
+        # Keep the insert's width inside the containment wherever it could meet material.
+        material = self.stock if self.stock is not None else self.partSegmentGroup.boundbox()
+        insert_high = math.inf
+        if material.ZMax > self.containment.ZMax + 1e-6:
+            insert_high = self.containment.ZMax - tool_bounds.ZMax
+        if material.ZMin < self.containment.ZMin - 1e-6:
+            z_low = max(z_low, self.containment.ZMin - tool_bounds.ZMin)
+        if insert_high < z_low - 1e-6:
+            raise ValueError("Radial roughing containment is narrower than the insert")
+        z_high = max(z_low, min(self.containment.ZMax - rise, insert_high))
         faces = [self._face_station(tool, z_pos, radial_limit, toward, z_high, z_low)
                  for z_pos, radial_limit, toward in self._radial_wall_stations(profile, z_high, z_low)]
         stations = self._radial_stations(z_high, z_low, faces, min(self.pass_offset, tool_width))
