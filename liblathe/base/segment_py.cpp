@@ -38,5 +38,7 @@ PYBIND11_MODULE(segment, m)
               "Return the distance to the closest point on the finite line or arc.")
          .def("closestPoint", &Segment::closestPoint,
               "Return the closest point on the finite line or arc, including endpoints. "
-              "Arc-centre queries and endpoint ties return the start point.");
+              "Arc-centre queries and endpoint ties return the start point.")
+         .def("splitAtBox", &Segment::splitAtBox, py::arg("box"),
+              "Split the line or arc at the box edges into (segment, inside) pieces.");
 }

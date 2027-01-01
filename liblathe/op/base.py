@@ -362,42 +362,19 @@ class BaseOP:
         self.partSegmentGroup.validateToolSweep(self.tool.get_segmentgroup(), start, end)
         group.addSegment(Segment(start, end))
 
-    @staticmethod
-    def _clip(segment, x_min, x_max, z_low, z_high):
-        """Return the part of a line segment inside the X and Z limits, or None."""
-        if segment.bulge != 0:
-            raise ValueError("Containment clipping requires line segments")
-        start, end = segment.start, segment.end
-        t_start, t_end = 0.0, 1.0
-        for delta, room in ((end.X - start.X, x_max - start.X), (start.X - end.X, start.X - x_min),
-                            (end.Z - start.Z, z_high - start.Z), (start.Z - end.Z, start.Z - z_low)):
-            if abs(delta) < 1e-12:
-                if room < 0:
-                    return None
-            elif delta > 0:
-                t_end = min(t_end, room / delta)
-            else:
-                t_start = max(t_start, room / delta)
-        if t_end - t_start <= 1e-9:
-            return None
-        return Segment(start.lerp(end, t_start), start.lerp(end, t_end))
-
     def _clip_path(self, group, limits=None):
-        """Clip an offset polyline, keeping disconnected strokes separate."""
+        """Clip a contour to the limits, keeping disconnected strokes separate."""
         if limits is None:
             limits = self.containment
         strokes = []
         stroke = SegmentGroup()
-        previous = None
         for segment in group.getSegments():
-            clipped = self._clip(segment, limits.XMin, limits.XMax, limits.ZMin, limits.ZMax)
-            if clipped is None or (previous is not None and not previous.end.isSame(clipped.start)):
-                if stroke.count():
+            for piece, inside in segment.splitAtBox(limits):
+                if inside:
+                    stroke.addSegment(piece)
+                elif stroke.count():
                     strokes.append(stroke)
                     stroke = SegmentGroup()
-            if clipped is not None:
-                stroke.addSegment(clipped)
-            previous = clipped
         if stroke.count():
             strokes.append(stroke)
         return strokes

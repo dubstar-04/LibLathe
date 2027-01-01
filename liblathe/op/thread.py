@@ -3,6 +3,7 @@
 import math
 from numbers import Real
 
+from liblathe.base.boundbox import BoundBox
 from liblathe.base.point import Point
 from liblathe.base.segment import Segment
 from liblathe.base.segmentgroup import SegmentGroup
@@ -95,10 +96,13 @@ class ThreadOP(BaseOP):
         """
         limits = self.containment
         root = limits.XMin - min(0.01, limits.XMin / 2)
+        outside = max(limits.XMax, self.partSegmentGroup.boundbox().XMax) + 1
+        band = BoundBox(Point(root, limits.ZMin), Point(outside, limits.ZMax))
         result = SegmentGroup()
         previous = None
         for segment in self.partSegmentGroup.getSegments():
-            for start, end, bulge, inside in self._band_pieces(segment, root):
+            for piece, inside in segment.splitAtBox(band):
+                start, end, bulge = piece.start, piece.end, piece.bulge
                 if inside:
                     start, end, bulge = Point(root, start.Z), Point(root, end.Z), 0
                 if previous is not None and not previous.isSame(start):
@@ -107,51 +111,6 @@ class ThreadOP(BaseOP):
                     result.addSegment(Segment(start, end, bulge))
                 previous = end
         return result
-
-    def _band_pieces(self, segment, root):
-        """Split a segment at the band edges, flagging pieces inside the band."""
-        limits = self.containment
-        start, end, bulge = segment.start, segment.end, segment.bulge
-        if bulge == 0:
-            def at(t):
-                return Point(start.X + t * (end.X - start.X), start.Z + t * (end.Z - start.Z))
-            cuts = []
-            for low, high, value in ((start.Z, end.Z, limits.ZMin), (start.Z, end.Z, limits.ZMax),
-                                     (start.X, end.X, root)):
-                if high != low:
-                    cuts.append((value - low) / (high - low))
-        else:
-            centre, radius = segment.getCentrePoint(), segment.getRadius()
-            first = math.atan2(start.Z - centre.Z, start.X - centre.X)
-            last = math.atan2(end.Z - centre.Z, end.X - centre.X)
-            sweep = 4 * math.atan(abs(bulge))
-            # Orient the sweep to whichever direction reaches the end point.
-            forward = (last - first) % (2 * math.pi)
-            direction = 1 if abs(forward - sweep) <= abs((2 * math.pi - forward) - sweep) else -1
-
-            def at(t):
-                angle = first + direction * sweep * t
-                return Point(centre.X + radius * math.cos(angle), centre.Z + radius * math.sin(angle))
-
-            angles = []
-            for value in (limits.ZMin, limits.ZMax):
-                ratio = (value - centre.Z) / radius
-                if -1 <= ratio <= 1:
-                    angles.extend((math.asin(ratio), math.pi - math.asin(ratio)))
-            ratio = (root - centre.X) / radius
-            if -1 <= ratio <= 1:
-                angles.extend((math.acos(ratio), -math.acos(ratio)))
-            cuts = [((direction * (angle - first)) % (2 * math.pi)) / sweep for angle in angles]
-        params = [0.0, *sorted(t for t in cuts if 1e-9 < t < 1 - 1e-9), 1.0]
-        pieces = []
-        for t0, t1 in zip(params, params[1:]):
-            middle = at((t0 + t1) / 2)
-            inside = middle.X > root and limits.ZMin <= middle.Z <= limits.ZMax
-            piece_start = start if t0 == 0 else at(t0)
-            piece_end = end if t1 == 1 else at(t1)
-            piece_bulge = 0 if bulge == 0 else math.copysign(math.tan((t1 - t0) * sweep / 4), bulge)
-            pieces.append((piece_start, piece_end, piece_bulge, inside))
-        return pieces
 
     def _clearance_point(self, tool_bounds):
         limits = self.containment

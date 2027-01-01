@@ -176,6 +176,28 @@ class test_segment(unittest.TestCase):
         arcSegmentLength = self.arcSegment1.getLength()
         self.assertAlmostEqual(arcSegmentLength, 19.36056, 5)
 
+    def test_splitAtBox_lines(self):
+        box = BoundBox(Point(0, 0), Point(10, 10))
+        pieces = Segment(Point(0, -2), Point(0, 12)).splitAtBox(box)
+        self.assertEqual([inside for _, inside in pieces], [False, True, False])
+        self.assertTrue(pieces[1][0].start.isSame(Point(0, 0)))
+        self.assertTrue(pieces[1][0].end.isSame(Point(0, 10)))
+        # outside, and touching only a corner
+        for segment in (Segment(Point(-1, 0), Point(-1, 10)), Segment(Point(-1, 1), Point(1, -1))):
+            self.assertFalse(any(inside for _, inside in segment.splitAtBox(box)))
+
+    def test_splitAtBox_arc(self):
+        arc = Segment(Point(10, 0), Point(-10, 0), 1)
+        pieces = arc.splitAtBox(BoundBox(Point(-5, -100), Point(5, 100)))
+        self.assertEqual([inside for _, inside in pieces], [False, True, False])
+        middle = pieces[1][0]
+        self.assertAlmostEqual(middle.start.X, 5, 5)
+        self.assertAlmostEqual(middle.end.X, -5, 5)
+        self.assertAlmostEqual(abs(middle.start.Z), math.sqrt(75), 5)
+        self.assertAlmostEqual(middle.bulge, math.tan(math.radians(15)), 5)
+        self.assertTrue(pieces[0][0].start.isSame(arc.start))
+        self.assertTrue(pieces[-1][0].end.isSame(arc.end))
+
     def test_isSame(self):
         lineComparison = self.lineSegment1.isSame(self.lineSegment1)
         self.assertTrue(lineComparison)

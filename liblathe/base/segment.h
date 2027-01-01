@@ -3,6 +3,8 @@
 
 #define _USE_MATH_DEFINES
 #include <math.h>
+#include <utility>
+#include <vector>
 
 #include "boundbox.h"
 #include "point.h"
@@ -41,6 +43,8 @@ namespace liblathe
         float distanceToPoint(Point point);
         // Arc-centre queries and equal-distance endpoints return the start point.
         Point closestPoint(Point point);
+        // Pieces split at the box edges, each flagged true when it lies inside the box.
+        std::vector<std::pair<Segment, bool>> splitAtBox(const BoundBox &box);
 
     private:
         friend class SegmentGroup;

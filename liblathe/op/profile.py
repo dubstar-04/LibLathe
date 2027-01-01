@@ -1,6 +1,7 @@
 
 import liblathe.op.base
 from liblathe.op.base import Direction
+from liblathe.base.boundbox import BoundBox
 from liblathe.base.point import Point
 from liblathe.base.segment import Segment
 from liblathe.base.segmentgroup import SegmentGroup
@@ -116,13 +117,13 @@ class ProfileOP(liblathe.op.base.BaseOP):
         """Discard the scan closure across the open mouth of an internal profile."""
         part_min = self.partSegmentGroup.boundbox().XMin
         contour_bounds = contour.boundbox()
+        bore = BoundBox(Point(part_min, contour_bounds.ZMin - 1),
+                        Point(contour_bounds.XMax, contour_bounds.ZMax + 1))
         result = SegmentGroup()
         for segment in contour.getSegments():
-            clipped = self._clip(
-                segment, part_min, contour_bounds.XMax,
-                contour_bounds.ZMin - 1, contour_bounds.ZMax + 1)
-            if clipped is not None:
-                result.addSegment(clipped)
+            for piece, inside in segment.splitAtBox(bore):
+                if inside:
+                    result.addSegment(piece)
         if not result.count():
             raise ValueError("Internal profile has no compensated contour at the selected bore")
         return result
