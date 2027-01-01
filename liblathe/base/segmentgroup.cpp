@@ -82,6 +82,50 @@ namespace liblathe
             }
             return false;
         }
+
+        template <typename CanKeepChord>
+        void simplifySpan(const std::vector<Point> &points, size_t first, size_t last,
+                          double tolerance, CanKeepChord canKeepChord,
+                          std::vector<Point> &result)
+        {
+            if (last == first + 1)
+            {
+                result.push_back(points[last]);
+                return;
+            }
+
+            double maximum = 0;
+            size_t split = (first + last) / 2;
+            Segment chord(points[first], points[last]);
+            for (size_t index = first + 1; index < last; ++index)
+            {
+                const double distance = chord.distanceToPoint(points[index]);
+                if (distance > maximum)
+                {
+                    maximum = distance;
+                    if (maximum > tolerance)
+                        split = index;
+                }
+            }
+            if (maximum <= tolerance && canKeepChord(points[first], points[last]))
+            {
+                result.push_back(points[last]);
+                return;
+            }
+            simplifySpan(points, first, split, tolerance, canKeepChord, result);
+            simplifySpan(points, split, last, tolerance, canKeepChord, result);
+        }
+
+        template <typename CanKeepChord>
+        std::vector<Point> simplifyPolyline(const std::vector<Point> &points, double tolerance,
+                                            CanKeepChord canKeepChord)
+        {
+            if (points.size() < 2)
+                throw std::runtime_error("SegmentGroup error not enough points to simplify group");
+            std::vector<Point> result{points.front()};
+            simplifySpan(points, 0, points.size() - 1, tolerance, canKeepChord, result);
+            return result;
+        }
     }
 
     SegmentGroup::SegmentGroup()
@@ -238,8 +282,7 @@ namespace liblathe
         }
 
         // attempt simplification
-        std::vector<Point> defeatured_points;
-        this->rdp(offset, offsetSimplifyResolution, defeatured_points);
+        std::vector<Point> defeatured_points = this->reduce(offset, offsetSimplifyResolution);
         qt.validateContour(defeatured_points);
         return this->fromPoints(defeatured_points);
     }
@@ -606,9 +649,10 @@ namespace liblathe
         std::vector<Point> reduce(const std::vector<Point> &safePoints) const
         {
             // Drop origins within resolution of a chord that is itself a certified sweep //
-            std::vector<Point> reduced{safePoints.front()};
-            reduceSpan(safePoints, 0, safePoints.size() - 1, reduced);
-            return reduced;
+            return simplifyPolyline(
+                safePoints, resolution,
+                [&](Point start, Point end)
+                { return part.sweepIsClear(tool, start, end); });
         }
 
     private:
@@ -641,36 +685,6 @@ namespace liblathe
                                          std::to_string(x) + ", " + std::to_string(z) +
                                          "), step " + std::to_string(resolution * 0.5));
             x = next;
-        }
-
-        void reduceSpan(const std::vector<Point> &safePoints, size_t first, size_t last,
-                        std::vector<Point> &reduced) const
-        {
-            if (last == first + 1)
-            {
-                reduced.push_back(safePoints[last]);
-                return;
-            }
-            double maximum = 0;
-            size_t split = (first + last) / 2;
-            Segment chord(safePoints[first], safePoints[last]);
-            for (size_t index = first + 1; index < last; ++index)
-            {
-                const double distance = chord.distanceToPoint(safePoints[index]);
-                if (distance > maximum)
-                {
-                    maximum = distance;
-                    if (maximum > resolution)
-                        split = index;
-                }
-            }
-            if (maximum <= resolution && part.sweepIsClear(tool, safePoints[first], safePoints[last]))
-            {
-                reduced.push_back(safePoints[last]);
-                return;
-            }
-            reduceSpan(safePoints, first, split, reduced);
-            reduceSpan(safePoints, split, last, reduced);
         }
     };
 
@@ -965,60 +979,7 @@ namespace liblathe
     std::vector<Point> SegmentGroup::reduce(std::vector<Point> &points, float tolerance)
     {
         // Return a simplified polyline using the supplied distance tolerance //
-        std::vector<Point> out;
-        this->rdp(points, tolerance, out);
-        return out;
-    }
-
-    void SegmentGroup::rdp(std::vector<Point> &points, float tolerance, std::vector<Point> &out)
-    {
-        // Simplify a polyline recursively with the Ramer-Douglas-Peucker algorithm //
-
-        if (points.size() < 2)
-        {
-            throw std::runtime_error("SegmentGroup error not enough points to simplify group");
-        }
-
-        // Find the point with the maximum distance from line between start and end
-        double dmax = 0.0;
-        size_t index = 0;
-        size_t end = points.size() - 1;
-        for (size_t i = 1; i < end; i++)
-        {
-            double d = Segment(points[0], points[end]).distanceToPoint(points[i]);
-            if (d > dmax)
-            {
-                index = i;
-                dmax = d;
-            }
-        }
-
-        // If max distance is greater than tolerance, recursively simplify
-        if (dmax > tolerance)
-        {
-            // Recursive call
-            std::vector<Point> recResults1;
-            std::vector<Point> recResults2;
-            std::vector<Point> firstLine(points.begin(), points.begin() + index + 1);
-            std::vector<Point> lastLine(points.begin() + index, points.end());
-            this->rdp(firstLine, tolerance, recResults1);
-            this->rdp(lastLine, tolerance, recResults2);
-
-            // Build the result list
-            out.assign(recResults1.begin(), recResults1.end() - 1);
-            out.insert(out.end(), recResults2.begin(), recResults2.end());
-            if (out.size() < 2)
-            {
-                throw std::runtime_error("SegmentGroup error when performing point reduction");
-            }
-        }
-        else
-        {
-            // Just return start and end points
-            out.clear();
-            out.push_back(points[0]);
-            out.push_back(points[end]);
-        }
+        return simplifyPolyline(points, tolerance, [](Point, Point) { return true; });
     }
 
     void SegmentGroup::validate()

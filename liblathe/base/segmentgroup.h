@@ -110,7 +110,6 @@ namespace liblathe
         PreparedGeometry prepareGeometry();
         std::vector<Segment> segments;
         std::array<Segment, 3> axisClosure();
-        void rdp(std::vector<Point> &points, float tolerance, std::vector<Point> &out);
         SegmentGroup copy();
     };
 
