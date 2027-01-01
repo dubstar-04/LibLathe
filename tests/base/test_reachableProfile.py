@@ -4,7 +4,7 @@ from liblathe.base.boundbox import BoundBox
 from liblathe.base.point import Point
 from liblathe.base.segment import Segment
 from liblathe.base.segmentgroup import SegmentGroup
-from liblathe.op.reachable_profile import ReachableProfile
+from liblathe.base.reachableprofile import ReachableProfile
 
 
 def test_offset_samples_dilates_a_flat_profile_radially():

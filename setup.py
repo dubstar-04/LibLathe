@@ -58,6 +58,12 @@ quadtree = Pybind11Extension('liblathe.base.quadtree',
                               'liblathe/base/segmentgroup.cpp'],
                              cxx_std=CXX_STD)
 
+reachableprofile = Pybind11Extension('liblathe.base.reachableprofile',
+                                     ['liblathe/base/reachableprofile_py.cpp',
+                                      'liblathe/base/reachableprofile.cpp',
+                                      'liblathe/base/point.cpp'],
+                                     cxx_std=CXX_STD)
+
 setup(
     name='liblathe',
     version=version,
@@ -72,7 +78,7 @@ setup(
     packages=["liblathe", "liblathe.op", "liblathe.tool", "liblathe.gcode", "liblathe.debug"],
     python_requires='>=3.10',
     extras_require={'dev': ['pillow']},
-    ext_modules=[point, boundbox, segment, segmentgroup, quadtree],
+    ext_modules=[point, boundbox, segment, segmentgroup, quadtree, reachableprofile],
 
     classifiers=[
         'Development Status :: 2 - Pre-Alpha',

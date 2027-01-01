@@ -7,7 +7,7 @@ from liblathe.base.boundbox import BoundBox
 from liblathe.base.segment import Segment
 from liblathe.base.segmentgroup import SegmentGroup
 from liblathe.gcode.path import RoutingDirection
-from liblathe.op.reachable_profile import ReachableProfile
+from liblathe.base.reachableprofile import ReachableProfile
 
 # Keeps the sampled tool-origin limit reachable from outside the part.
 _PROFILE_CLEARANCE = 0.01
@@ -61,11 +61,11 @@ class RoughOP(liblathe.op.base.BaseOP):
         # the defeature scan starts above the part only when the containment extends past it;
         # otherwise the first sample lies against the part and the band above it is not clear
         clear_above = self.partSegmentGroup.boundbox().ZMax < z_max
+        first_z = min(profile.samples[0].Z, z_max)
 
         for x_pos in self._stations(x_min, x_max, self.pass_offset):
             segment_group = SegmentGroup()
             intervals = profile.intervals_below(x_pos)
-            first_z = min(profile.samples[0].Z, z_max)
             # extend only an interval open at the start; a deeper groove interval stays behind its shoulder
             if intervals and intervals[0][0] >= first_z - 1e-6:
                 intervals[0] = (z_max, intervals[0][1])
@@ -137,11 +137,12 @@ class RoughOP(liblathe.op.base.BaseOP):
 
         x_min = self.containment.XMin
         x_max = self.containment.XMax
+        first = profile.samples[0]
         tool_paths = []
         for z_pos, radial_limit in stations:
             if radial_limit is None:
-                if z_pos > profile.samples[0].Z:
-                    radial_limit = profile.samples[0].X
+                if z_pos > first.Z:
+                    radial_limit = first.X
                 else:
                     radial_limit = profile.value_at(z_pos)
             end_x = max(x_min, radial_limit)
