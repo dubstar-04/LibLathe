@@ -107,7 +107,9 @@ namespace liblathe
             void validateChord(Point start, Point end, float offset) const;
             void validateToolSweep(const PreparedGeometry &tool, Point start, Point end) const;
             void validateToolSweepSpan(const PreparedGeometry &tool, Point start, Point end) const;
+            bool sweepIsClear(const PreparedGeometry &tool, Point start, Point end) const;
         };
+        class DefeatureScan;
         PreparedGeometry prepareGeometry();
         std::vector<Segment> segments;
         std::array<Segment, 3> axisClosure();

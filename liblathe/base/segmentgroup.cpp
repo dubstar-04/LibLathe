@@ -296,15 +296,7 @@ namespace liblathe
         };
         const auto clear = [&](double fraction)
         {
-            try
-            {
-                partGeometry.validateToolSweep(toolGeometry, shifted(start, fraction), shifted(end, fraction));
-                return true;
-            }
-            catch (const std::runtime_error &)
-            {
-                return false;
-            }
+            return partGeometry.sweepIsClear(toolGeometry, shifted(start, fraction), shifted(end, fraction));
         };
         if (clear(1.0))
             return shifted(start, 1.0);
@@ -462,24 +454,179 @@ namespace liblathe
         return defeatureWithSamples(stock, std::move(tool), allow_grooving).contour;
     }
 
-    DefeatureResult SegmentGroup::defeatureWithSamples(BoundBox stock, SegmentGroup tool,
-                                                        bool allow_grooving)
+    class SegmentGroup::DefeatureScan
     {
-        // Build a tool-origin boundary with full-insert clearance and certified connectors //
-
-        float ZMin = stock.ZMin;
-        const float resolution = defeatureResolution;
-
-        std::vector<Point> points;
-
-        // get start position
-        BoundBox partBounds = this->boundbox();
-        const auto partGeometry = this->prepareGeometry();
-        const auto toolGeometry = tool.prepareGeometry();
-        const auto toolBounds = tool.boundbox();
-        double collisionRadius = 0;
-        const auto interiorRadius = [&](const PreparedGeometry &geometry, Point point, const Point &position)
+    public:
+        DefeatureScan(const PreparedGeometry &part, const BoundBox &partBounds,
+                      const PreparedGeometry &tool, const BoundBox &toolBounds)
+            : part(part), tool(tool), partBounds(partBounds), toolBounds(toolBounds)
         {
+            // Hold the prepared part and insert used by every defeature stage //
+        }
+
+        bool collides(const Point &position, double &clearRadius) const
+        {
+            // Test the insert at position; on an interior hit, clearRadius is a distance it must move //
+            clearRadius = 0;
+            if (toolBounds.XMin + position.X > partBounds.XMax + resolution ||
+                toolBounds.XMax + position.X < std::min(0.0f, partBounds.XMin) - resolution ||
+                toolBounds.ZMin + position.Z > partBounds.ZMax + resolution ||
+                toolBounds.ZMax + position.Z < partBounds.ZMin - resolution)
+                return false;
+            for (const auto &edge : tool.boundary)
+            {
+                const Point witness(edge.segment.start.X + position.X,
+                                    edge.segment.start.Z + position.Z);
+                if (part.isInside(witness))
+                {
+                    clearRadius = interiorRadius(part, witness, position);
+                    return true;
+                }
+            }
+            for (const auto &edge : part.boundary)
+            {
+                const Point witness(edge.segment.start.X - position.X,
+                                    edge.segment.start.Z - position.Z);
+                if (tool.isInside(witness))
+                {
+                    clearRadius = interiorRadius(tool, witness, position);
+                    return true;
+                }
+            }
+            return !part.sweepIsClear(tool, position, position);
+        }
+
+        bool collides(const Point &position) const
+        {
+            double clearRadius;
+            return collides(position, clearRadius);
+        }
+
+        Point clearAxially(Point start) const
+        {
+            // Move the insert along +Z until it no longer touches the part //
+            while (collides(start))
+                start = start.add(Point(0, resolution));
+            start.Z += resolution;
+            return start;
+        }
+
+        std::vector<Point> scanProfile(float zStart, float zMin, bool allowGrooving,
+                                       std::vector<Point> &points) const
+        {
+            // Step along -Z and, at each Z, find the lowest clear X; appends to points, returns the samples //
+            std::vector<Point> samples;
+            float z_pos = zStart;
+            while (z_pos > zMin)
+            {
+                float x_pos = -toolBounds.XMin;
+                const float x_limit = partBounds.XMax - toolBounds.XMin + resolution;
+                while (x_pos < x_limit)
+                {
+                    Point iteration_position = Point(x_pos, z_pos);
+                    double clearRadius;
+                    if (!collides(iteration_position, clearRadius))
+                    {
+                        iteration_position.X += resolution * 0.25;
+
+                        if (points.size() > 1 && !allowGrooving)
+                        {
+                            float last_x = points.back().X;
+                            if (iteration_position.X < last_x)
+                                iteration_position.X = last_x;
+                        }
+
+                        if (collides(iteration_position))
+                        {
+                            advanceRadial(x_pos, z_pos);
+                            continue;
+                        }
+                        points.push_back(iteration_position);
+                        samples.push_back(iteration_position);
+                        break;
+                    }
+                    const double previousX = x_pos;
+                    do
+                    {
+                        advanceRadial(x_pos, z_pos);
+                    } while (x_pos < x_limit && double(x_pos) - previousX < clearRadius);
+                }
+
+                const float next_z = z_pos - resolution;
+                if (!(next_z < z_pos))
+                    throw std::runtime_error("Cannot advance axial defeature scan at coordinate precision");
+                z_pos = next_z;
+            }
+            return samples;
+        }
+
+        std::vector<Point> connect(const std::vector<Point> &points) const
+        {
+            // Join consecutive origins with certified sweeps, inserting corners or a radial detour //
+            std::vector<Point> safePoints;
+            for (const Point &point : points)
+            {
+                if (safePoints.empty())
+                {
+                    part.validateToolSweep(tool, point, point);
+                    safePoints.push_back(point);
+                    continue;
+                }
+                const Point previous = safePoints.back();
+                if (part.sweepIsClear(tool, previous, point))
+                {
+                    safePoints.push_back(point);
+                    continue;
+                }
+                bool connected = false;
+                for (const Point &corner : {Point(point.X, previous.Z), Point(previous.X, point.Z)})
+                {
+                    if (part.sweepIsClear(tool, previous, corner) && part.sweepIsClear(tool, corner, point))
+                    {
+                        safePoints.push_back(corner);
+                        safePoints.push_back(point);
+                        connected = true;
+                        break;
+                    }
+                }
+                if (!connected)
+                {
+                    const float radial = std::max({partBounds.XMax - toolBounds.XMin,
+                                                   previous.X, point.X}) +
+                                         resolution;
+                    const Point exit(radial, previous.Z);
+                    const Point entry(radial, point.Z);
+                    part.validateToolSweep(tool, previous, exit);
+                    part.validateToolSweep(tool, exit, entry);
+                    part.validateToolSweep(tool, entry, point);
+                    safePoints.push_back(exit);
+                    safePoints.push_back(entry);
+                    safePoints.push_back(point);
+                }
+            }
+            if (safePoints.size() < 2)
+                throw std::runtime_error("Defeature produced fewer than two clear origins");
+            return safePoints;
+        }
+
+        std::vector<Point> reduce(const std::vector<Point> &safePoints) const
+        {
+            // Drop origins within resolution of a chord that is itself a certified sweep //
+            std::vector<Point> reduced{safePoints.front()};
+            reduceSpan(safePoints, 0, safePoints.size() - 1, reduced);
+            return reduced;
+        }
+
+    private:
+        static constexpr float resolution = defeatureResolution;
+        const PreparedGeometry &part;
+        const PreparedGeometry &tool;
+        const BoundBox partBounds;
+        const BoundBox toolBounds;
+
+        double interiorRadius(const PreparedGeometry &geometry, Point point, const Point &position) const
+        {
+            // Distance from an interior witness to the boundary, less a numerical margin //
             const double numerical = 1e-5 + 4 * std::numeric_limits<float>::epsilon() *
                                                 std::max({1.0, std::abs(double(point.X)),
                                                           std::abs(double(point.Z)),
@@ -489,177 +636,25 @@ namespace liblathe
                                                           std::abs(double(toolBounds.XMin)), std::abs(double(toolBounds.XMax)),
                                                           std::abs(double(toolBounds.ZMin)), std::abs(double(toolBounds.ZMax))});
             return std::max(0.0, double(geometry.unsignedDistance(point)) - numerical);
-        };
-        const auto collides = [&](const Point &position)
-        {
-            collisionRadius = 0;
-            if (toolBounds.XMin + position.X > partBounds.XMax + resolution ||
-                toolBounds.XMax + position.X < std::min(0.0f, partBounds.XMin) - resolution ||
-                toolBounds.ZMin + position.Z > partBounds.ZMax + resolution ||
-                toolBounds.ZMax + position.Z < partBounds.ZMin - resolution)
-                return false;
-            for (const auto &edge : toolGeometry.boundary)
-            {
-                const Point witness(edge.segment.start.X + position.X,
-                                    edge.segment.start.Z + position.Z);
-                if (partGeometry.isInside(witness))
-                {
-                    collisionRadius = interiorRadius(partGeometry, witness, position);
-                    return true;
-                }
-            }
-            for (const auto &edge : partGeometry.boundary)
-            {
-                const Point witness(edge.segment.start.X - position.X,
-                                    edge.segment.start.Z - position.Z);
-                if (toolGeometry.isInside(witness))
-                {
-                    collisionRadius = interiorRadius(toolGeometry, witness, position);
-                    return true;
-                }
-            }
-            try
-            {
-                partGeometry.validateToolSweep(toolGeometry, position, position);
-            }
-            catch (const std::runtime_error &)
-            {
-                return true;
-            }
-            return false;
-        };
-        const Point contact = tool.getRadialContactPoint();
-        ZMin = stock.ZMin - contact.Z;
-        Point start = Point(-toolBounds.XMin, partBounds.ZMax - contact.Z);
-
-        if (partBounds.ZMax < stock.ZMax)
-        {
-            while (collides(start))
-            {
-                // move the tool along the z axis until it no longer intersects the part.
-                start = start.add(Point(0, resolution));
-            }
-
-            start.Z += resolution;
-            points.push_back(start);
         }
 
-        // Reject steps lost to float rounding; a larger step could skip thin features //
-        const auto advanceRadial = [&](float &x, float z)
+        static void advanceRadial(float &x, float z)
         {
+            // Reject steps lost to float rounding; a larger step could skip thin features //
             const float next = x + resolution * 0.5;
             if (!(next > x))
                 throw std::runtime_error("Cannot advance radial defeature scan at coordinate precision: origin (" +
                                          std::to_string(x) + ", " + std::to_string(z) +
                                          "), step " + std::to_string(resolution * 0.5));
             x = next;
-        };
-
-        float z_pos = start.Z;
-        std::vector<Point> samples;
-        while (z_pos > ZMin)
-        {
-            float x_pos = -toolBounds.XMin;
-            const float x_limit = partBounds.XMax - toolBounds.XMin + resolution;
-            while (x_pos < x_limit)
-            {
-                Point iteration_position = Point(x_pos, z_pos);
-                if (!collides(iteration_position))
-                {
-                    iteration_position.X += resolution * 0.25;
-
-                    if (points.size() > 1 && allow_grooving == false)
-                    {
-                        float last_x = points.back().X;
-                        if (iteration_position.X < last_x)
-                            iteration_position.X = last_x;
-                    }
-
-                    if (collides(iteration_position))
-                    {
-                        advanceRadial(x_pos, z_pos);
-                        continue;
-                    }
-                    points.push_back(iteration_position);
-                    samples.push_back(iteration_position);
-                    break;
-                }
-                const double previousX = x_pos;
-                do
-                {
-                    advanceRadial(x_pos, z_pos);
-                } while (x_pos < x_limit && double(x_pos) - previousX < collisionRadius);
-            }
-
-            const float next_z = z_pos - resolution;
-            if (!(next_z < z_pos))
-                throw std::runtime_error("Cannot advance axial defeature scan at coordinate precision");
-            z_pos = next_z;
         }
 
-        std::vector<Point> safePoints;
-        for (const Point &point : points)
-        {
-            if (safePoints.empty())
-            {
-                partGeometry.validateToolSweep(toolGeometry, point, point);
-                safePoints.push_back(point);
-                continue;
-            }
-            const Point previous = safePoints.back();
-            try
-            {
-                partGeometry.validateToolSweep(toolGeometry, previous, point);
-                safePoints.push_back(point);
-                continue;
-            }
-            catch (const std::runtime_error &)
-            {
-            }
-            bool connected = false;
-            for (const Point &corner : {Point(point.X, previous.Z), Point(previous.X, point.Z)})
-            {
-                try
-                {
-                    partGeometry.validateToolSweep(toolGeometry, previous, corner);
-                    partGeometry.validateToolSweep(toolGeometry, corner, point);
-                    safePoints.push_back(corner);
-                    safePoints.push_back(point);
-                    connected = true;
-                    break;
-                }
-                catch (const std::runtime_error &)
-                {
-                }
-            }
-            if (!connected)
-            {
-                const float radial = std::max({partBounds.XMax - toolBounds.XMin,
-                                               previous.X, point.X}) +
-                                     resolution;
-                const Point exit(radial, previous.Z);
-                const Point entry(radial, point.Z);
-                partGeometry.validateToolSweep(toolGeometry, previous, exit);
-                partGeometry.validateToolSweep(toolGeometry, exit, entry);
-                partGeometry.validateToolSweep(toolGeometry, entry, point);
-                safePoints.push_back(exit);
-                safePoints.push_back(entry);
-                safePoints.push_back(point);
-                connected = true;
-            }
-            if (!connected)
-                throw std::runtime_error("Cannot construct a collision-free defeature connector");
-        }
-
-        std::vector<Point> defeatured_points;
-        if (safePoints.size() < 2)
-            throw std::runtime_error("Defeature produced fewer than two clear origins");
-        defeatured_points.push_back(safePoints.front());
-        const auto reduceSafe = [&](auto &&self, size_t first, size_t last) -> void
+        void reduceSpan(const std::vector<Point> &safePoints, size_t first, size_t last,
+                        std::vector<Point> &reduced) const
         {
             if (last == first + 1)
             {
-                defeatured_points.push_back(safePoints[last]);
+                reduced.push_back(safePoints[last]);
                 return;
             }
             double maximum = 0;
@@ -675,23 +670,54 @@ namespace liblathe
                         split = index;
                 }
             }
-            if (maximum <= resolution)
+            if (maximum <= resolution && part.sweepIsClear(tool, safePoints[first], safePoints[last]))
             {
-                try
-                {
-                    partGeometry.validateToolSweep(toolGeometry, safePoints[first], safePoints[last]);
-                    defeatured_points.push_back(safePoints[last]);
-                    return;
-                }
-                catch (const std::runtime_error &)
-                {
-                }
+                reduced.push_back(safePoints[last]);
+                return;
             }
-            self(self, first, split);
-            self(self, split, last);
-        };
-        reduceSafe(reduceSafe, 0, safePoints.size() - 1);
-        return {this->fromPoints(defeatured_points), std::move(samples)};
+            reduceSpan(safePoints, first, split, reduced);
+            reduceSpan(safePoints, split, last, reduced);
+        }
+    };
+
+    DefeatureResult SegmentGroup::defeatureWithSamples(BoundBox stock, SegmentGroup tool,
+                                                        bool allow_grooving)
+    {
+        // Build a tool-origin boundary with full-insert clearance and certified connectors //
+        const BoundBox partBounds = this->boundbox();
+        const BoundBox toolBounds = tool.boundbox();
+        const auto partGeometry = this->prepareGeometry();
+        const auto toolGeometry = tool.prepareGeometry();
+        const DefeatureScan scan(partGeometry, partBounds, toolGeometry, toolBounds);
+
+        const Point contact = tool.getRadialContactPoint();
+        const float zMin = stock.ZMin - contact.Z;
+        Point start = Point(-toolBounds.XMin, partBounds.ZMax - contact.Z);
+
+        std::vector<Point> points;
+        if (partBounds.ZMax < stock.ZMax)
+        {
+            start = scan.clearAxially(start);
+            points.push_back(start);
+        }
+
+        std::vector<Point> samples = scan.scanProfile(start.Z, zMin, allow_grooving, points);
+        const std::vector<Point> safePoints = scan.connect(points);
+        return {this->fromPoints(scan.reduce(safePoints)), std::move(samples)};
+    }
+
+    bool SegmentGroup::PreparedGeometry::sweepIsClear(const PreparedGeometry &tool, Point start, Point end) const
+    {
+        // Report whether validateToolSweep certifies the translation, instead of throwing //
+        try
+        {
+            this->validateToolSweep(tool, start, end);
+            return true;
+        }
+        catch (const std::runtime_error &)
+        {
+            return false;
+        }
     }
 
     void SegmentGroup::PreparedGeometry::validateToolSweepSpan(
