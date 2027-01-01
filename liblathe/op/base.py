@@ -368,13 +368,19 @@ class BaseOP:
             limits = self.containment
         strokes = []
         stroke = SegmentGroup()
+        previous = None
         for segment in group.getSegments():
             for piece, inside in segment.splitAtBox(limits):
                 if inside:
+                    if (stroke.count()
+                            and not previous.end.isSame(piece.start)):
+                        strokes.append(stroke)
+                        stroke = SegmentGroup()
                     stroke.addSegment(piece)
                 elif stroke.count():
                     strokes.append(stroke)
                     stroke = SegmentGroup()
+                previous = piece if inside else None
         if stroke.count():
             strokes.append(stroke)
         return strokes
