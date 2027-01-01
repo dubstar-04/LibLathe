@@ -64,6 +64,13 @@ reachableprofile = Pybind11Extension('liblathe.base.reachableprofile',
                                       'liblathe/base/point.cpp'],
                                      cxx_std=CXX_STD)
 
+stockpreview = Pybind11Extension('liblathe.base.stockpreview',
+                                 ['liblathe/base/stockpreview_py.cpp',
+                                  'liblathe/base/point.cpp',
+                                  'liblathe/base/segment.cpp',
+                                  'liblathe/base/boundbox.cpp'],
+                                 cxx_std=CXX_STD)
+
 setup(
     name='liblathe',
     version=version,
@@ -78,7 +85,7 @@ setup(
     packages=["liblathe", "liblathe.op", "liblathe.tool", "liblathe.gcode", "liblathe.debug"],
     python_requires='>=3.10',
     extras_require={'dev': ['pillow']},
-    ext_modules=[point, boundbox, segment, segmentgroup, quadtree, reachableprofile],
+    ext_modules=[point, boundbox, segment, segmentgroup, quadtree, reachableprofile, stockpreview],
 
     classifiers=[
         'Development Status :: 2 - Pre-Alpha',

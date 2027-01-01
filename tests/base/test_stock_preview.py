@@ -3,13 +3,26 @@ from threading import Barrier
 
 import pytest
 
-from liblathe.base.segmentgroup import StockPreview
+from liblathe.base.boundbox import BoundBox
+from liblathe.base.point import Point
+from liblathe.base.segment import Segment
+from liblathe.base.stockpreview import StockPreview
+
+SQUARE_TOOL = [Point(0, 0), Point(1, 0), Point(1, 1), Point(0, 1)]
+
+
+def stock(x_max, z_max, x_min=0, z_min=0):
+    return StockPreview(BoundBox(Point(x_min, z_min), Point(x_max, z_max)))
+
+
+def move(x0, z0, x1, z1):
+    return Segment(Point(x0, z0), Point(x1, z1))
 
 
 def test_preview_snapshots_and_export():
-    original = StockPreview([(0, 0), (10, 0), (10, 10), (0, 10)])
+    original = stock(10, 10)
     after = original.copy()
-    after.remove_feeds([(0, 0), (2, 0), (2, 2), (0, 2)], [(3, 3, 3, 3)])
+    after.remove_feeds([Point(0, 0), Point(2, 0), Point(2, 2), Point(0, 2)], [move(3, 3, 3, 3)])
     assert original.area == 100
     assert after.area == 96
     edges = after.edges()
@@ -26,32 +39,32 @@ def test_preview_snapshots_and_export():
 
 
 def test_preview_failed_removal_is_transactional():
-    state = StockPreview([(0, 0), (10, 0), (10, 10), (0, 10)])
+    state = stock(10, 10)
     with pytest.raises(ValueError):
-        state.remove_feeds([(0, 0), (2, 0), (2, 2), (0, 2)],
-                           [(3, 3, 3, 3), (0, 0, float("nan"), 0)])
+        state.remove_feeds([Point(0, 0), Point(2, 0), Point(2, 2), Point(0, 2)],
+                           [move(3, 3, 3, 3), move(0, 0, float("nan"), 0)])
+    with pytest.raises(ValueError):
+        state.remove_feeds(SQUARE_TOOL, [move(3, 3, 3, 3), Segment(Point(5, 5), Point(5, 8), 0.5)])
     assert state.area == 100
 
 
 def test_preview_does_not_fill_nonconvex_input():
     with pytest.raises(ValueError):
-        StockPreview([(0, 0), (4, 0), (1, 1), (0, 4)])
+        StockPreview([Point(0, 0), Point(4, 0), Point(1, 1), Point(0, 4)])
 
 
 def test_clearance_ignores_only_material_the_tool_already_touches():
-    tool = [(0, 0), (1, 0), (1, 1), (0, 1)]
     # within the gap of the start position, so only the tool's own sweep can catch it
-    ridge = StockPreview([(1.01, 0.3), (1.04, 0.3), (1.04, 0.7), (1.01, 0.7)])
-    assert not ridge.is_clear(tool, (0, 0, 2, 0), 0.05)
-    wall = StockPreview([(-1, -2), (0, -2), (0, 3), (-1, 3)])
-    assert wall.is_clear(tool, (0, 0, 2, 0), 0.05)
+    ridge = stock(1.04, 0.7, 1.01, 0.3)
+    assert not ridge.is_clear(SQUARE_TOOL, move(0, 0, 2, 0), 0.05)
+    wall = stock(0, 3, -1, -2)
+    assert wall.is_clear(SQUARE_TOOL, move(0, 0, 2, 0), 0.05)
 
 
 def test_axis_aligned_clipping_preserves_exact_boundaries():
-    state = StockPreview([(0, 0), (40, 0), (40, 40), (0, 40)])
-    tool = [(0, 0), (1, 0), (1, 1), (0, 1)]
+    state = stock(40, 40)
     for index, (x, z) in enumerate(((2, 8), (2, 2), (5, 8)), start=1):
-        state.remove_feeds(tool, [(x, z, x, z)])
+        state.remove_feeds(SQUARE_TOOL, [move(x, z, x, z)])
         assert state.area == 1600 - index
         assert state.uncertain_retentions == 0
         assert all(x == int(x) and z == int(z)
@@ -59,15 +72,14 @@ def test_axis_aligned_clipping_preserves_exact_boundaries():
 
 
 def test_shared_preview_threaded_removals_and_readers():
-    state = StockPreview([(0, 0), (40, 0), (40, 40), (0, 40)])
-    tool = [(0, 0), (1, 0), (1, 1), (0, 1)]
+    state = stock(40, 40)
     barrier = Barrier(4)
 
     def remove(row):
         barrier.wait()
         for column in range(10):
             x, z = 2 + 3 * column, 2 + 3 * row
-            state.remove_feeds(tool, [(x, z, x, z)])
+            state.remove_feeds(SQUARE_TOOL, [move(x, z, x, z)])
 
     def read():
         barrier.wait()

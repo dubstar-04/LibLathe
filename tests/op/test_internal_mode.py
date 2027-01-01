@@ -3,7 +3,7 @@ import pytest
 from liblathe.base.boundbox import BoundBox
 from liblathe.base.point import Point
 from liblathe.base.segment import Segment
-from liblathe.base.segmentgroup import StockPreview
+from liblathe.base.stockpreview import StockPreview
 from liblathe.op.base import Direction, MachiningMode
 from liblathe.op.profile import ProfileOP
 from liblathe.op.rough import RoughOP
@@ -137,20 +137,19 @@ def test_internal_roughing_stock_preview_uses_physical_path_coordinates():
     commands = operation.getGCode()
     paths = [[(segment.start.X, segment.start.Z, segment.end.X, segment.end.Z, segment.bulge)
               for segment in group.getSegments()] for group in operation.tool_paths]
-    tool_profile = [(segment.start.X, segment.start.Z)
-                    for segment in operation.tool.get_segmentgroup().getSegments()]
+    tool_profile = [segment.start for segment in operation.tool.get_segmentgroup().getSegments()]
     moves = []
     previous = None
     for command in commands:
         params = command.getParams()
         if "X" not in params:
             continue
-        current = (params["X"], params["Z"])
+        current = Point(params["X"], params["Z"])
         if previous is not None and command.get_movement() == "G1":
-            moves.append((*previous, *current))
+            moves.append(Segment(previous, current))
         previous = current
 
-    before = StockPreview([(0, -25), (20, -25), (20, 0), (0, 0)])
+    before = StockPreview(BoundBox(Point(0, -25), Point(20, 0)))
     after = before.copy()
     after.remove_feeds(tool_profile, moves)
 

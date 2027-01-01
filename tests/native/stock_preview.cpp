@@ -2,7 +2,7 @@
 // g++ -std=c++14 -O3 -Wall -Wextra -Werror tests/native/stock_preview.cpp -o /tmp/stock-preview-tests
 // /tmp/stock-preview-tests
 // Add -fsanitize=address,undefined -fno-omit-frame-pointer for sanitizer checks.
-#include "../../liblathe/base/stockstate.h"
+#include "../../liblathe/base/stockpreview.h"
 #include <iostream>
 #include <random>
 
