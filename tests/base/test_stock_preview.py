@@ -38,6 +38,15 @@ def test_preview_does_not_fill_nonconvex_input():
         StockPreview([(0, 0), (4, 0), (1, 1), (0, 4)])
 
 
+def test_clearance_ignores_only_material_the_tool_already_touches():
+    tool = [(0, 0), (1, 0), (1, 1), (0, 1)]
+    # within the gap of the start position, so only the tool's own sweep can catch it
+    ridge = StockPreview([(1.01, 0.3), (1.04, 0.3), (1.04, 0.7), (1.01, 0.7)])
+    assert not ridge.is_clear(tool, (0, 0, 2, 0), 0.05)
+    wall = StockPreview([(-1, -2), (0, -2), (0, 3), (-1, 3)])
+    assert wall.is_clear(tool, (0, 0, 2, 0), 0.05)
+
+
 def test_axis_aligned_clipping_preserves_exact_boundaries():
     state = StockPreview([(0, 0), (40, 0), (40, 40), (0, 40)])
     tool = [(0, 0), (1, 0), (1, 1), (0, 1)]

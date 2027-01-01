@@ -20,6 +20,8 @@ namespace liblathe
     public:
         static constexpr float offsetTolerance = 0.05f;
         static constexpr double defeatureResolution = 0.01;
+        static constexpr float offsetSimplifyResolution = 0.01f;
+        static constexpr float connectionTolerance = 1e-4f;
 
         SegmentGroup();
         // Destroy the group and its stored segments //
@@ -28,6 +30,9 @@ namespace liblathe
         void addSegment(Segment segment);
         void insertSegment(Segment segment, int position);
         std::vector<Segment> getSegments();
+        // Outline vertices with arcs split into chords, closed as axisClosure() closes the region;
+        // sagitta reports the largest chord error.
+        std::vector<Point> sampleOutline(double maxAngle, double &sagitta);
         SegmentGroup reversed() const;
         SegmentGroup reflectX(double radius = 0) const;
         // C++ accessor without copying geometry; throws invalid_argument if empty.
@@ -48,9 +53,13 @@ namespace liblathe
         void validateToolSweep(SegmentGroup tool, Point start, Point end);
         void validateToolSweeps(const SegmentGroup &tool,
                                const std::vector<std::pair<Point, Point>> &moves);
+        // Return the start of the furthest certified translation of a clear sweep along offset //
+        Point translateToContact(const SegmentGroup &tool, Point start, Point end, Point offset);
         SegmentGroup defeature(BoundBox stock, SegmentGroup tool, bool allow_grooving);
         DefeatureResult defeatureWithSamples(BoundBox stock, SegmentGroup tool,
                                               bool allow_grooving);
+        // Throws invalid_argument for nonfinite geometry or segments that are not
+        // connected end to start within connectionTolerance.
         void validate();
         SegmentGroup fromPoints(std::vector<Point> points);
         std::vector<Point> reduce(std::vector<Point> &points, float tolerance);

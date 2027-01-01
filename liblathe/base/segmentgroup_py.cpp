@@ -6,6 +6,15 @@
 
 namespace py = pybind11;
 
+using Vertices = std::vector<std::pair<double, double>>;
+
+static stock_preview::Polygon toPolygon(const Vertices& vertices)
+{
+     stock_preview::Polygon polygon;
+     for (auto vertex : vertices) polygon.push_back({vertex.first, vertex.second});
+     return polygon;
+}
+
 PYBIND11_MODULE(segmentgroup, m)
 {
      // Register segment-group editing, offset and boundary-query operations with Python //
@@ -15,18 +24,14 @@ PYBIND11_MODULE(segmentgroup, m)
      m.doc() = "segmentgroup Class";
 
      py::class_<stock_preview::StockState>(m, "StockPreview")
-         .def(py::init([](const std::vector<std::pair<double, double>>& vertices) {
-              stock_preview::Polygon polygon;
-              for (auto vertex : vertices) polygon.push_back({vertex.first, vertex.second});
-              return stock_preview::StockState(std::move(polygon));
+         .def(py::init([](const Vertices& vertices) {
+              return stock_preview::StockState(toPolygon(vertices));
          }))
          .def("copy", [](const stock_preview::StockState& state) { return state; })
          .def("remove_feeds", [](stock_preview::StockState& state,
-                                const std::vector<std::pair<double, double>>& vertices,
+                                const Vertices& vertices,
                                 const std::vector<std::array<double, 4>>& moves) {
-              stock_preview::Polygon tool;
-              for (auto vertex : vertices) tool.push_back({vertex.first, vertex.second});
-              tool = stock_preview::convex(std::move(tool));
+              const stock_preview::Polygon tool = stock_preview::convex(toPolygon(vertices));
               auto result = state;
               for (auto move : moves)
                    result.sweep(tool, {move[0], move[1]}, {move[2], move[3]});
@@ -47,6 +52,22 @@ PYBIND11_MODULE(segmentgroup, m)
                    result.push_back({edge.start.x, edge.start.z, edge.end.x, edge.end.z});
               return result;
          })
+         .def("is_clear", [](const stock_preview::StockState& state, const Vertices& vertices,
+                             const std::array<double, 4>& move, double gap, double chord_error) {
+              return state.isClear(toPolygon(vertices), {move[0], move[1]}, {move[2], move[3]},
+                                   gap, chord_error);
+         }, py::arg("tool"), py::arg("move"), py::arg("gap"), py::arg("chord_error") = 0.0,
+            "True when the tool, and the tool grown by gap, move without reaching new "
+            "material and the grown tool ends clear of all material. chord_error grows "
+            "both to cover a sampled outline. Non-convex tools raise ValueError.")
+         .def_static("is_convex", [](const Vertices& vertices) {
+              try {
+                   stock_preview::convex(toPolygon(vertices));
+                   return true;
+              } catch (const std::invalid_argument&) {
+                   return false;
+              }
+         }, "True when the vertices form a convex polygon the stock can sweep.")
          .def_property_readonly("area", &stock_preview::StockState::materialArea)
          .def_property_readonly("uncertain_retentions", &stock_preview::StockState::retainedUncertain);
 
@@ -68,6 +89,13 @@ PYBIND11_MODULE(segmentgroup, m)
          .def("addSegment", &SegmentGroup::addSegment)
          .def("insertSegment", &SegmentGroup::insertSegment)
          .def("getSegments", &SegmentGroup::getSegments)
+         .def("sampleOutline", [](SegmentGroup& group, double maxAngle) {
+              double sagitta = 0;
+              auto points = group.sampleOutline(maxAngle, sagitta);
+              return py::make_tuple(points, sagitta);
+         }, py::arg("maxAngle"),
+            "Return (points, sagitta): segment start points with arcs split into equal "
+            "chords no wider than maxAngle radians, and the largest chord error.")
          .def("reversed", &SegmentGroup::reversed,
               "Return an independent group with reversed segment order, endpoints and arc bulges.")
          .def("reflectX", &SegmentGroup::reflectX, py::arg("radius") = 0,
@@ -94,6 +122,11 @@ PYBIND11_MODULE(segmentgroup, m)
          .def("validateToolSweeps", &SegmentGroup::validateToolSweeps,
               "Certify ordered (start, end) translations using one part/tool snapshot. "
               "Raise on the first collision or uncertifiable sweep; an empty list is a no-op.")
+         .def("translateToContact", &SegmentGroup::translateToContact,
+              py::arg("tool"), py::arg("start"), py::arg("end"), py::arg("offset"),
+              "Return the start of the furthest certified translation of a clear "
+              "(start, end) sweep along offset, up to the full offset. "
+              "Raise RuntimeError when the untranslated sweep is not clear.")
          .def("validate", &SegmentGroup::validate)
          .def("fromPoints", &SegmentGroup::fromPoints)
          .def("reduce", &SegmentGroup::reduce)

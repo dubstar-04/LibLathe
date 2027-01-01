@@ -6,11 +6,8 @@ from liblathe.base.point import Point
 from liblathe.base.segment import Segment
 from liblathe.base.segmentgroup import SegmentGroup
 from liblathe.gcode.command import Command
-from liblathe.op.base import BaseOP, RetractMode
+from liblathe.op.base import MAX_PECKS, BaseOP, RetractMode
 from liblathe.tool.drill import Drill
-
-
-MAX_PECKS = 10000
 
 
 class DrillOP(BaseOP):

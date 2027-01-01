@@ -200,7 +200,7 @@ class test_RoughOP(unittest.TestCase):
 
         strokes = [group.getSegments()[0] for group in operation.tool_paths]
         self.assertEqual([round(stroke.start.Z, 2) for stroke in strokes],
-                         [4.29, 3.43, 2.58, 1.72, 0.86, 0.03])
+                         [4.29, 3.43, 2.58, 1.72, 0.86, 0.0])
         for stroke in strokes:
             self.assertAlmostEqual(stroke.start.X, 12, delta=1e-5)
             self.assertAlmostEqual(stroke.end.X, 2, delta=0.01)
@@ -347,6 +347,37 @@ class test_RoughOP(unittest.TestCase):
                          if group.getSegments()[0].end.X < 25.05]
         self.assertAlmostEqual(min(stroke.end.Z for stroke in floor_strokes), 25, delta=0.05)
         self.assertAlmostEqual(max(stroke.end.Z for stroke in floor_strokes) + 2, 30, delta=0.05)
+
+    def test_radial_insert_width_stays_inside_the_containment(self):
+        vertices = [(0, -1), (4, -1), (4, -21), (3, -21), (3, -24),
+                    (8.5, -24), (8.5, -30), (0, -30)]
+        # The insert extends +Z from its reference.
+        tool_vertices = [(0, 0), (12, 0), (12, 2), (0, 2), (0, 0)]
+
+        def operation(front):
+            op = RoughOP()
+            op.setParams({"direction": Direction.RADIAL,
+                          "allow_grooving": True, "pass_offset": 1.5})
+            op.add_stock(BoundBox(Point(0, -35), Point(12.5, 0)))
+            op.add_containment(BoundBox(Point(3, -24), Point(7.25, front)))
+            op.addPartSegments([Segment(Point(*a), Point(*b))
+                                for a, b in zip(vertices, vertices[1:])])
+            tool = Tool()
+            tool.set_tool_from_segments([Segment(Point(*a), Point(*b))
+                                         for a, b in zip(tool_vertices, tool_vertices[1:])])
+            op.add_tool(tool)
+            return op
+
+        groove = operation(-21)
+        self.assertTrue(groove.getGCode())
+        strokes = [group.getSegments()[0] for group in groove.tool_paths]
+        for stroke in strokes:
+            self.assertLessEqual(stroke.start.Z + 2, -21 + 1e-6)
+            self.assertGreaterEqual(stroke.start.Z, -24 - 1e-6)
+        self.assertTrue(all(stroke.end.X < 3.05 for stroke in strokes))
+
+        with self.assertRaisesRegex(ValueError, "narrower than the insert"):
+            operation(-22.5).getGCode()
 
     def test_axial_band_shorter_than_pass_offset_is_still_cut(self):
         operation = RoughOP()

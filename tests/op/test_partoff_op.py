@@ -31,7 +31,7 @@ class test_PartoffOP(unittest.TestCase):
         partSegments.append(Segment(PartPt3, PartPt4))
         partSegments.append(Segment(PartPt4, PartPt5))
         partSegments.append(Segment(PartPt5, PartPt6))
-        partSegments.append(Segment(PartPt6, PartPt8))
+        partSegments.append(Segment(PartPt6, PartPt7))
         partSegments.append(Segment(PartPt7, PartPt8))
 
         # set feed rate to test

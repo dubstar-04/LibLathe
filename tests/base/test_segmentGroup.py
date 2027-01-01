@@ -408,6 +408,38 @@ class test_segmentGroup(unittest.TestCase):
             with self.subTest(axial=axial):
                 self.assertTrue(group.isInside(Point(0, axial)))
 
+    def test_validate_accepts_connected_segments(self):
+        group = SegmentGroup()
+        group.addSegment(Segment(Point(0, 10), Point(5, 10)))
+        group.addSegment(Segment(Point(5, 10.00001), Point(5, 0)))
+        group.validate()
+
+    def test_validate_rejects_disconnected_segments(self):
+        group = SegmentGroup()
+        group.addSegment(Segment(Point(0, 10), Point(5, 10)))
+        group.addSegment(Segment(Point(5, 9), Point(5, 0)))
+        with self.assertRaises(ValueError):
+            group.validate()
+
+    def test_validate_rejects_nonfinite_geometry(self):
+        group = SegmentGroup()
+        group.addSegment(Segment(Point(0, 10), Point(float("nan"), 10)))
+        with self.assertRaises(ValueError):
+            group.validate()
+
+    def test_sampleOutline_includes_the_closure_of_an_open_outline(self):
+        square = SegmentGroup()
+        square.addSegment(Segment(Point(0, 2), Point(0, 0)))
+        square.addSegment(Segment(Point(0, 0), Point(2, 0)))
+        square.addSegment(Segment(Point(2, 0), Point(2, 2)))
+        points, _ = square.sampleOutline(0.1)
+        self.assertEqual([(p.X, p.Z) for p in points], [(0, 2), (0, 0), (2, 0), (2, 2)])
+
+        step = SegmentGroup()
+        step.addSegment(Segment(Point(1, 3), Point(2, 1)))
+        points, _ = step.sampleOutline(0.1)
+        self.assertEqual([(p.X, p.Z) for p in points], [(1, 3), (2, 1), (0, 1), (0, 3)])
+
     def test_fromPoints(self):
         points = [Point(100, 100), Point(0, 0), Point(100, -100)]
         sg = SegmentGroup().fromPoints(points)

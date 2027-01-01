@@ -58,7 +58,9 @@ Containment and clearance
 Containment is a rectangle for the programmed **tool reference**, not the whole
 insert footprint or the physical stock. Every feed move (G1/G2/G3/G33), including
 entry, lead-in, lead-out and withdrawal, stays inside it. Only rapid moves may
-leave containment to reach clearance.
+leave containment to reach clearance. A withdrawal to the containment boundary is
+a rapid when the operation's earlier feeds have already cleared its whole path, so
+the insert no longer touches material.
 
 Profile and roughing extend the native contact-space defeature scan
 to cover the reference-space lower Z limit, including a two-sample (0.02 mm)

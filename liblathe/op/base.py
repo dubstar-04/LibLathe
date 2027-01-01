@@ -29,11 +29,8 @@ class RetractMode(Enum):
     FULL_RETRACT = "Full Retract"
 
 
-def reflect_x_segments(segments):
-    group = SegmentGroup()
-    for segment in segments:
-        group.addSegment(segment)
-    return group.reflectX().getSegments()
+# Upper bound on pecks for Drill and Partoff, guarding against runaway peck depths.
+MAX_PECKS = 10000
 
 
 class BaseOP:

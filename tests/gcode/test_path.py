@@ -248,6 +248,49 @@ class test_Path(unittest.TestCase):
         self.assertAlmostEqual(withdrawal.getParams()['X'], self.operation.containment.XMax)
         self.assertEqual(self.path.commands[-1].get_movement(), 'G0')
 
+    def leadout_withdrawal(self):
+        passes = SegmentGroup()
+        passes.addSegment(Segment(Point(11, 1), Point(11, -10)))
+        passes.addSegment(Segment(Point(11, -10), Point(11.7, -10.7)))
+        self.path.fromSegmentGroup(self.operation, passes, protect_part=True)
+        moves = [command for command in self.path.commands if 'X' in command.getParams()]
+        index = next(index for index, command in enumerate(moves)
+                     if Point(command.getParams()['X'], command.getParams()['Z']).isSame(Point(11.7, -10.7)))
+        return moves[index + 1]
+
+    def test_withdrawal_clear_of_uncut_stock_is_rapid(self):
+        tool = Tool()
+        vertices = [(0, 0), (2, -1), (4, 0), (2, 1), (0, 0)]
+        tool.set_tool_from_segments([
+            Segment(Point(*start), Point(*end)) for start, end in zip(vertices, vertices[1:])])
+        self.operation.add_tool(tool)
+        withdrawal = self.leadout_withdrawal()
+        self.assertEqual(withdrawal.get_movement(), 'G0')
+        self.assertAlmostEqual(withdrawal.getParams()['X'], self.operation.containment.XMax)
+
+    def test_withdrawal_along_uncut_face_stays_feed(self):
+        # the square insert's side face slides along the uncut shoulder beyond the leadout
+        withdrawal = self.leadout_withdrawal()
+        self.assertEqual(withdrawal.get_movement(), 'G1')
+        self.assertAlmostEqual(withdrawal.getParams()['X'], self.operation.containment.XMax)
+
+    def test_withdrawal_at_containment_front_is_rapid(self):
+        # a facing pass in air ahead of the part; past the containment front is air
+        passes = SegmentGroup()
+        passes.addSegment(Segment(Point(12, 0.5), Point(1, 0.5)))
+        passes.addSegment(Segment(Point(1, 0.5), Point(1.5, 1)))
+        self.path.fromSegmentGroup(self.operation, passes, protect_part=True)
+        moves = [command for command in self.path.commands if 'X' in command.getParams()]
+        index = next(index for index, command in enumerate(moves)
+                     if Point(command.getParams()['X'], command.getParams()['Z']).isSame(Point(1.5, 1)))
+        self.assertEqual(moves[index + 1].get_movement(), 'G0')
+
+    def test_failed_routing_does_not_cache_uncut_stock(self):
+        self.sweep.side_effect = RuntimeError
+        with self.assertRaises(ValueError):
+            self.route(RoutingDirection.AUTO)
+        self.assertIsNone(self.path._uncut)
+
     def test_auto_prefers_cut_aligned_boundary_entry(self):
         self.route(RoutingDirection.AUTO)
         moves = self.path.commands[1:]

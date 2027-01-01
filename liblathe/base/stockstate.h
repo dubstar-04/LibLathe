@@ -135,6 +135,42 @@ inline bool resolved(const Polygon& polygon) {
     return area(polygon) > 64 * std::numeric_limits<double>::epsilon() * magnitude * perimeter;
 }
 
+inline Polygon intersect(Polygon subject, const Polygon& convexCutter) {
+    for (size_t i = 0; i < convexCutter.size() && !subject.empty(); ++i)
+        subject = clip(subject, convexCutter[i], convexCutter[(i + 1) % convexCutter.size()], true);
+    return subject;
+}
+
+inline Polygon translated(Polygon polygon, Point offset) {
+    for (Point& p : polygon)
+        p = p + offset;
+    return polygon;
+}
+
+// Convex polygon grown outward by at least distance on every side.
+inline Polygon grown(const Polygon& convexPolygon, double distance) {
+    if (distance == 0)
+        return convexPolygon;
+    Polygon corners;
+    corners.reserve(4 * convexPolygon.size());
+    for (Point p : convexPolygon)
+        for (double dx : {-distance, distance})
+            for (double dz : {-distance, distance})
+                corners.push_back({p.x + dx, p.z + dz});
+    return hull(std::move(corners));
+}
+
+// Region a convex tool covers while moving in a straight line.
+inline Polygon swept(const Polygon& convexTool, Point start, Point end) {
+    Polygon points;
+    points.reserve(2 * convexTool.size());
+    for (Point p : convexTool) {
+        points.push_back(p + start);
+        points.push_back(p + end);
+    }
+    return hull(std::move(points));
+}
+
 class StockState {
     struct Cell {
         Polygon polygon;
@@ -143,6 +179,8 @@ class StockState {
     };
     std::vector<Cell> cells;
     size_t uncertainRetentions = 0;
+    // Material area below which a probe counts as clear.
+    static constexpr double clearTolerance = 1e-6;
 
 public:
     explicit StockState(Polygon stock) { cells.emplace_back(convex(std::move(stock))); }
@@ -156,9 +194,7 @@ private:
                 next.push_back(cell);
                 continue;
             }
-            Polygon intersection = cell.polygon;
-            for (size_t i = 0; i < cutter.size() && !intersection.empty(); ++i)
-                intersection = clip(intersection, cutter[i], cutter[(i + 1) % cutter.size()], true);
+            const Polygon intersection = intersect(cell.polygon, cutter);
             if (intersection.empty()) {
                 next.push_back(cell);
                 continue;
@@ -197,13 +233,38 @@ public:
         if (!std::isfinite(start.x) || !std::isfinite(start.z)
                 || !std::isfinite(end.x) || !std::isfinite(end.z))
             throw std::invalid_argument("Move coordinates must be finite");
-        const Polygon insert = convex(tool);
-        Polygon points;
-        for (Point p : insert) {
-            points.push_back(p + start);
-            points.push_back(p + end);
-        }
-        remove(hull(std::move(points)));
+        remove(swept(convex(tool), start, end));
+    }
+
+    // Material area inside a convex region, leaving the stock unchanged.
+    double overlap(const Polygon& convexRegion) const {
+        const Bounds bounds(convexRegion);
+        long double result = 0;
+        for (const Cell& cell : cells)
+            if (cell.bounds.overlaps(bounds))
+                result += area(intersect(cell.polygon, convexRegion));
+        return static_cast<double>(result);
+    }
+
+    // True when the tool moves start->end without reaching material its own start
+    // position does not already touch, and its outline grown by gap does the same and
+    // ends clear of all material. chordError covers material left between a sampled
+    // outline and the real tool. Pulling away from a cut wall is clear; sliding along
+    // a face, or into stock just ahead of the tool, is not.
+    bool isClear(const Polygon& tool, Point start, Point end, double gap, double chordError) const {
+        if (!std::isfinite(start.x) || !std::isfinite(start.z)
+                || !std::isfinite(end.x) || !std::isfinite(end.z))
+            throw std::invalid_argument("Move coordinates must be finite");
+        if (!std::isfinite(gap) || gap < 0 || !std::isfinite(chordError) || chordError < 0)
+            throw std::invalid_argument("Gap and chord error must be finite and non-negative");
+        const Polygon body = grown(convex(tool), chordError);
+        const Polygon probe = grown(body, gap);
+        if (overlap(translated(probe, end)) > clearTolerance)
+            return false;
+        for (const Polygon* region : {&body, &probe})
+            if (overlap(swept(*region, start, end)) - overlap(translated(*region, start)) > clearTolerance)
+                return false;
+        return true;
     }
 
     size_t cellCount() const { return cells.size(); }

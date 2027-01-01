@@ -107,6 +107,47 @@ namespace liblathe
         return this->segments;
     }
 
+    std::vector<Point> SegmentGroup::sampleOutline(double maxAngle, double &sagitta)
+    {
+        // Return segment start points with arcs split into equal chords no wider than maxAngle //
+        if (!(maxAngle > 0))
+        {
+            throw std::invalid_argument("Arc sample angle must be positive");
+        }
+        std::vector<Point> points;
+        sagitta = 0;
+        for (Segment &segment : this->segments)
+        {
+            points.push_back(segment.start);
+            const Segment::ArcGeometry arc = segment.prepareArc();
+            if (arc.sweep == 0)
+            {
+                continue;
+            }
+            const int steps = std::max(1, static_cast<int>(std::ceil(arc.sweep / maxAngle)));
+            sagitta = std::max(sagitta, arc.radius * (1 - std::cos(arc.sweep / (2 * steps))));
+            for (int step = 1; step < steps; ++step)
+            {
+                const double angle = arc.startAngle + arc.direction * arc.sweep * step / steps;
+                points.push_back(Point(arc.centre.X + arc.radius * std::cos(angle),
+                                       arc.centre.Z + arc.radius * std::sin(angle)));
+            }
+        }
+        if (this->segments.empty())
+        {
+            return points;
+        }
+        // Follow the axis closure used by sweep validation so open outlines keep their full footprint.
+        for (Segment edge : this->axisClosure())
+        {
+            if (!edge.start.isSame(edge.end) && !edge.start.isSame(points.front()))
+            {
+                points.push_back(edge.start);
+            }
+        }
+        return points;
+    }
+
     const Point &SegmentGroup::getStartPoint() const
     {
         // Return the first segment's start point without copying, rejecting empty geometry //
@@ -212,9 +253,8 @@ namespace liblathe
         }
 
         // attempt simplification
-        float resolution = 0.01;
         std::vector<Point> defeatured_points;
-        this->rdp(offset, resolution, defeatured_points);
+        this->rdp(offset, offsetSimplifyResolution, defeatured_points);
         qt.validateContour(defeatured_points);
         return this->fromPoints(defeatured_points);
     }
@@ -255,6 +295,46 @@ namespace liblathe
                                          ") -> (" + std::to_string(move.second.X) + ", " +
                                          std::to_string(move.second.Z) + "): " + error.what());
             }
+        }
+    }
+
+    Point SegmentGroup::translateToContact(const SegmentGroup &tool, Point start, Point end, Point offset)
+    {
+        // Bisect the shift of a certified sweep toward the part until coordinate precision //
+        const auto partGeometry = this->prepareGeometry();
+        auto toolSnapshot = tool;
+        const auto toolGeometry = toolSnapshot.prepareGeometry();
+        partGeometry.validateToolSweep(toolGeometry, start, end);
+        const auto shifted = [&](const Point &point, double fraction)
+        {
+            return Point(float(point.X + fraction * offset.X), float(point.Z + fraction * offset.Z));
+        };
+        const auto clear = [&](double fraction)
+        {
+            try
+            {
+                partGeometry.validateToolSweep(toolGeometry, shifted(start, fraction), shifted(end, fraction));
+                return true;
+            }
+            catch (const std::runtime_error &)
+            {
+                return false;
+            }
+        };
+        if (clear(1.0))
+            return shifted(start, 1.0);
+        double low = 0.0;
+        double high = 1.0;
+        while (true)
+        {
+            const double middle = (low + high) / 2;
+            const Point candidate = shifted(start, middle);
+            const Point lowPoint = shifted(start, low);
+            const Point highPoint = shifted(start, high);
+            if ((candidate.X == lowPoint.X && candidate.Z == lowPoint.Z) ||
+                (candidate.X == highPoint.X && candidate.Z == highPoint.Z))
+                return lowPoint;
+            (clear(middle) ? low : high) = middle;
         }
     }
 
@@ -853,17 +933,8 @@ namespace liblathe
 
     SegmentGroup SegmentGroup::copy()
     {
-        // Copy all segment endpoints and bulges into an independent group //
-        SegmentGroup segmentGroup = SegmentGroup();
-
-        for (auto &segment : this->segments)
-        {
-            Point start = Point(segment.start.X, segment.start.Z);
-            Point end = Point(segment.end.X, segment.end.Z);
-            segmentGroup.addSegment(Segment(start, end, segment.bulge));
-        }
-
-        return segmentGroup;
+        // Segments hold their points by value, so a value copy is independent //
+        return *this;
     }
 
     SegmentGroup SegmentGroup::reversed() const
@@ -947,13 +1018,25 @@ namespace liblathe
 
     void SegmentGroup::validate()
     {
-        // Reserve a validation hook; no geometry checks are currently performed //
+        // Reject nonfinite geometry and segments that do not start where the previous one ends //
+        for (size_t index = 0; index < this->segments.size(); ++index)
+        {
+            const Segment &segment = this->segments[index];
+            if (!std::isfinite(segment.start.X) || !std::isfinite(segment.start.Z) ||
+                !std::isfinite(segment.end.X) || !std::isfinite(segment.end.Z) ||
+                !std::isfinite(segment.bulge))
+                throw std::invalid_argument("Segment " + std::to_string(index) + " is not finite");
 
-        // check each segment is connected
+            if (index == 0)
+                continue;
 
-        // check that the group is open i.e, the start and end points are not connected
-
-        // check that the start and end points are at x = 0 (only valid for the primary group / part shape)
+            const Point &previousEnd = this->segments[index - 1].end;
+            const float gap = std::hypot(segment.start.X - previousEnd.X, segment.start.Z - previousEnd.Z);
+            if (gap > connectionTolerance)
+                throw std::invalid_argument("Segment " + std::to_string(index) +
+                                            " does not start at the end of segment " +
+                                            std::to_string(index - 1));
+        }
     }
 
     std::array<Segment, 3> SegmentGroup::axisClosure()
@@ -973,10 +1056,11 @@ namespace liblathe
         // Radial closures at the same Z overlap; retain only their uncancelled part.
         if (closed || start.Z == end.Z)
             return {Segment(end, start), Segment(start, start), Segment(start, start)};
+        // Edges run in boundary order, from the profile end back to its start.
         return {
-            Segment(Point(0, start.Z), start),
             Segment(end, Point(0, end.Z)),
-            Segment(Point(0, end.Z), Point(0, start.Z))};
+            Segment(Point(0, end.Z), Point(0, start.Z)),
+            Segment(Point(0, start.Z), start)};
     }
 
     Point SegmentGroup::closestPoint(Point point, bool *onProfile)

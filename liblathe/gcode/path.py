@@ -4,6 +4,32 @@ from enum import Enum
 from liblathe.gcode.command import Command
 from liblathe.base.point import Point
 from liblathe.base.segment import Segment
+from liblathe.base.segmentgroup import StockPreview
+
+# minimum distance the whole insert must keep from uncut material for a withdrawal to be rapid
+ENGAGEMENT_GAP = 0.05
+MAX_ARC_STEP = math.pi / 36
+
+
+def uncut_stock(limits, tool, tool_bounds):
+    """Return (outline, chord_error, stock) for tracking what a path's own feeds have cut.
+
+    Stock starts solid over the containment and the insert's reach below and behind
+    it, and only straight feeds remove it, so it never shows more cleared material
+    than was cut. Beyond the outer radius and front face is air, as for rapids.
+    Non-convex inserts return no stock, keeping every withdrawal a feed.
+    """
+    points, sagitta = tool.sampleOutline(MAX_ARC_STEP)
+    outline = [(point.X, point.Z) for point in points]
+    if not StockPreview.is_convex(outline):
+        return outline, sagitta, None
+    margin = 2 * ENGAGEMENT_GAP
+    x_min = limits.XMin + tool_bounds.XMin - margin
+    x_max = limits.XMax + margin
+    z_min = limits.ZMin + tool_bounds.ZMin - margin
+    z_max = limits.ZMax + margin
+    stock = StockPreview([(x_min, z_min), (x_max, z_min), (x_max, z_max), (x_min, z_max)])
+    return outline, sagitta, stock
 
 
 class RoutingDirection(Enum):
@@ -17,50 +43,10 @@ class Path:
 
     def __init__(self):
         self.commands = []
+        self._uncut = None
 
         cmd = Command('G18')  # xz plane
         self.commands.append(cmd)
-
-    def get_min_retract_x(self, segment, pass_segments, operation):
-        """ returns the minimum x retract based on the current segments and the partSegments """
-
-        # partSegments = partSegmentGroup.getSegments()
-        currentIdx = pass_segments.index(segment)
-        x_values = []
-
-        # get the XMax from the current pass segments
-        for idx, seg in enumerate(pass_segments):
-            x_values.extend([seg.Boundbox().XMin, seg.Boundbox().XMax])
-            if idx == currentIdx:
-                break
-
-        # get the XMax from the part segments up to the z position of the current segment
-        seg_ZMax = segment.Boundbox().ZMax
-        for part_seg in operation.partSegmentGroup.getSegments():
-
-            part_seg_ZMax = part_seg.Boundbox().ZMax
-            x_values.extend([part_seg.Boundbox().XMin, part_seg.Boundbox().XMax])
-
-            if part_seg_ZMax < seg_ZMax:
-                break
-
-        min_retract_x = max(x_values, key=abs)
-        return min_retract_x
-
-    def previous_segment_connected(self, segments, segment):
-        """returns bool if segment is connect to the previous segment"""
-
-        currentIdx = segments.index(segment)
-        previousIdx = currentIdx - 1
-
-        if not currentIdx == 0:
-            currentStartPt = segment.start
-            previousEndPt = segments[previousIdx].end
-
-            if currentStartPt.isSame(previousEndPt):
-                return True
-
-        return False
 
     def fromSegmentGroup(self, operation, segmentGroup, *, protect_part=False,
                          direction=RoutingDirection.AUTO, radial_clearance=None,
@@ -80,9 +66,11 @@ class Path:
         access lane for protected internal operations; their final radial pass
         can return axially along that lane to beyond the mouth.
         All feeds, including approach and withdrawal, stay inside tool-reference
-        containment. Rapids may cross original stock outside containment;
-        the user must evaluate remaining stock before machining. Protected
-        routes still certify full-insert sweeps against the finished part.
+        containment. A withdrawal becomes a rapid inside containment only when
+        the path's own feeds have provably cleared its sweep. Other rapids may
+        cross original stock outside containment; the user must evaluate
+        remaining stock before machining. Protected routes still certify
+        full-insert sweeps against the finished part.
         """
 
         if not isinstance(direction, RoutingDirection):
@@ -148,13 +136,25 @@ class Path:
                 raise ValueError("Local radial clearance is inside the prepared stock clearance")
             x_clear = radial_clearance
         commands = []
+        # kept local until routing succeeds, so a failed call leaves no cached stock behind
+        outline, chord_error, uncut = self._uncut or uncut_stock(limits, tool, tool_bounds)
+        if uncut is not None:
+            uncut = uncut.copy()
+
+        def cut(start, end):
+            if uncut is not None:
+                uncut.remove_feeds(outline, [(start.X, start.Z, end.X, end.Z)])
+
+        def clear_of_uncut_stock(start, end):
+            return uncut is not None and uncut.is_clear(outline, (start.X, start.Z, end.X, end.Z),
+                                                    ENGAGEMENT_GAP, chord_error)
 
         def clears_containment(start, end):
             return (min(start.X, end.X) >= limits.XMax - 1e-5
                     or min(start.Z, end.Z) >= limits.ZMax - 1e-5
                     or max(start.Z, end.Z) <= limits.ZMin + 1e-5)
 
-        def emit(movement, point):
+        def emit(movement, point, certified=False):
             previous = commands[-1] if commands else self.commands[-1]
             params = previous.getParams()
             if 'X' in params and 'Z' in params:
@@ -164,8 +164,9 @@ class Path:
                         if not (limits.XMin - 1e-5 <= endpoint.X <= limits.XMax + 1e-5
                                 and limits.ZMin - 1e-5 <= endpoint.Z <= limits.ZMax + 1e-5):
                             raise ValueError("Feed move is outside containment")
+                    cut(start, point)
                 elif movement == 'G0':
-                    if not clears_containment(start, point):
+                    if not (certified or clears_containment(start, point)):
                         raise ValueError("Rapid transfer crosses cutting containment")
                     clear_feed(start, point)
             commands.append(Command(movement, {'X': point.X, 'Z': point.Z, 'F': operation.hfeed}))
@@ -266,7 +267,10 @@ class Path:
                     continue
                 if route is None:
                     continue
-                emit('G1', exit_point)
+                if clear_of_uncut_stock(origin, exit_point):
+                    emit('G0', exit_point, certified=True)
+                else:
+                    emit('G1', exit_point)
                 for point in route:
                     if point.isSame(exit_point):
                         continue
@@ -289,6 +293,7 @@ class Path:
                 params = {'X': pt.X, 'Z': pt.Z, 'F': operation.hfeed}
                 cmd = Command('G1', params)
                 commands.append(cmd)
+                cut(seg.start, seg.end)
             # handle arc segments
             if seg.bulge != 0:
                 pt1 = get_pos(seg.start)
@@ -309,3 +314,4 @@ class Path:
                 if not point.isSame(Point(commands[-1].getParams()['X'], commands[-1].getParams()['Z'])):
                     emit('G0', point)
         self.commands.extend(commands)
+        self._uncut = (outline, chord_error, uncut)
