@@ -20,6 +20,7 @@ namespace liblathe
     public:
         static constexpr float offsetTolerance = 0.05f;
         static constexpr double defeatureResolution = 0.01;
+        static constexpr float connectionTolerance = 1e-4f;
 
         SegmentGroup();
         // Destroy the group and its stored segments //
@@ -55,6 +56,8 @@ namespace liblathe
         SegmentGroup defeature(BoundBox stock, SegmentGroup tool, bool allow_grooving);
         DefeatureResult defeatureWithSamples(BoundBox stock, SegmentGroup tool,
                                               bool allow_grooving);
+        // Throws invalid_argument for nonfinite geometry or segments that are not
+        // connected end to start within connectionTolerance.
         void validate();
         SegmentGroup fromPoints(std::vector<Point> points);
         std::vector<Point> reduce(std::vector<Point> &points, float tolerance);

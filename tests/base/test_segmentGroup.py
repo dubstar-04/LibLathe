@@ -408,6 +408,25 @@ class test_segmentGroup(unittest.TestCase):
             with self.subTest(axial=axial):
                 self.assertTrue(group.isInside(Point(0, axial)))
 
+    def test_validate_accepts_connected_segments(self):
+        group = SegmentGroup()
+        group.addSegment(Segment(Point(0, 10), Point(5, 10)))
+        group.addSegment(Segment(Point(5, 10.00001), Point(5, 0)))
+        group.validate()
+
+    def test_validate_rejects_disconnected_segments(self):
+        group = SegmentGroup()
+        group.addSegment(Segment(Point(0, 10), Point(5, 10)))
+        group.addSegment(Segment(Point(5, 9), Point(5, 0)))
+        with self.assertRaises(ValueError):
+            group.validate()
+
+    def test_validate_rejects_nonfinite_geometry(self):
+        group = SegmentGroup()
+        group.addSegment(Segment(Point(0, 10), Point(float("nan"), 10)))
+        with self.assertRaises(ValueError):
+            group.validate()
+
     def test_fromPoints(self):
         points = [Point(100, 100), Point(0, 0), Point(100, -100)]
         sg = SegmentGroup().fromPoints(points)

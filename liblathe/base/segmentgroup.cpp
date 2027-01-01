@@ -1016,13 +1016,25 @@ namespace liblathe
 
     void SegmentGroup::validate()
     {
-        // Reserve a validation hook; no geometry checks are currently performed //
+        // Reject nonfinite geometry and segments that do not start where the previous one ends //
+        for (size_t index = 0; index < this->segments.size(); ++index)
+        {
+            const Segment &segment = this->segments[index];
+            if (!std::isfinite(segment.start.X) || !std::isfinite(segment.start.Z) ||
+                !std::isfinite(segment.end.X) || !std::isfinite(segment.end.Z) ||
+                !std::isfinite(segment.bulge))
+                throw std::invalid_argument("Segment " + std::to_string(index) + " is not finite");
 
-        // check each segment is connected
+            if (index == 0)
+                continue;
 
-        // check that the group is open i.e, the start and end points are not connected
-
-        // check that the start and end points are at x = 0 (only valid for the primary group / part shape)
+            const Point &previousEnd = this->segments[index - 1].end;
+            const float gap = std::hypot(segment.start.X - previousEnd.X, segment.start.Z - previousEnd.Z);
+            if (gap > connectionTolerance)
+                throw std::invalid_argument("Segment " + std::to_string(index) +
+                                            " does not start at the end of segment " +
+                                            std::to_string(index - 1));
+        }
     }
 
     std::array<Segment, 3> SegmentGroup::axisClosure()
