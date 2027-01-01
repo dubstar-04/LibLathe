@@ -71,7 +71,7 @@ setup(
     keywords="lathe turning CAD CAM CNC",
     packages=["liblathe", "liblathe.op", "liblathe.tool", "liblathe.gcode", "liblathe.debug"],
     python_requires='>=3.10',
-    install_requires=['pillow'],
+    extras_require={'dev': ['pillow']},
     ext_modules=[point, boundbox, segment, segmentgroup, quadtree],
 
     classifiers=[

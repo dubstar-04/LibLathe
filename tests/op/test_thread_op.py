@@ -7,7 +7,6 @@ from liblathe.base.boundbox import BoundBox
 from liblathe.base.point import Point
 from liblathe.base.segment import Segment
 from liblathe.base.segmentgroup import SegmentGroup
-from liblathe.debug.plot import Plot
 from liblathe.op.base import BaseOP
 from liblathe.op.thread import ThreadOP
 from liblathe.tool.tool import Tool, ToolSide
@@ -183,6 +182,9 @@ def test_shared_lifecycle_clears_paths_if_emission_fails():
 
 
 def test_g33_backplot_includes_cutting_passes_without_mutating_commands(tmp_path):
+    pytest.importorskip("PIL", reason="Backplotting requires Pillow")
+    from liblathe.debug.plot import Plot
+
     commands = operation().getGCode()
     before = [command.to_string() for command in commands]
     plot = Plot()
