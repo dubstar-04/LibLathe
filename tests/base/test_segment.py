@@ -264,6 +264,19 @@ class test_segment(unittest.TestCase):
         pts = self.arcSegment1.intersect(self.arcSegment2Intersect)
         self.assertTrue(len(pts) == 0)
 
+    def test_intersect_arc_arc_extend(self):
+        # quarter arcs on circles centred at (0, 0) and (6, 0), radius 5,
+        # facing away from each other; the circles cross at (3, +/-4)
+        quarter = math.tan(math.radians(90 / 4))
+        arc1 = Segment(Point(-5, 0), Point(0, 5), quarter)
+        arc2 = Segment(Point(11, 0), Point(6, 5), -quarter)
+
+        self.assertEqual(len(arc1.intersect(arc2, False)), 0)
+
+        pts = arc1.intersect(arc2, True)
+        self.assertEqual(len(pts), 2)
+        self.assertEqual(sorted((round(pt.X, 4), round(pt.Z, 4)) for pt in pts), [(3, -4), (3, 4)])
+
     def test_pointOnSegment(self):
         # Line Segments
         # mid point

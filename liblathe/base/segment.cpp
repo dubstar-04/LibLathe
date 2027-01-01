@@ -329,7 +329,7 @@ namespace liblathe
 
     std::vector<Point> Segment::intersectCircleCircle(Segment seg, bool extend = false)
     {
-        // Find common circle points that lie on both finite arc sweeps //
+        // Find common circle points that lie on both finite arc sweeps, or on the full circles when extending //
 
         std::vector<Point> pts;
         Point c1 = this->getCentrePoint();
@@ -367,13 +367,13 @@ namespace liblathe
         float b = h / c_dist;
 
         Point pt1 = Point(p.X - b * (c2.Z - c1.Z), p.Z + b * (c2.X - c1.X));
-        if (this->pointOnSegment(pt1) && seg.pointOnSegment(pt1))
+        if ((this->pointOnSegment(pt1) && seg.pointOnSegment(pt1)) || extend)
         {
             pts.push_back(pt1);
         }
 
         Point pt2 = Point(p.X + b * (c2.Z - c1.Z), p.Z - b * (c2.X - c1.X));
-        if (this->pointOnSegment(pt2) && seg.pointOnSegment(pt2))
+        if ((this->pointOnSegment(pt2) && seg.pointOnSegment(pt2)) || extend)
         {
             pts.push_back(pt2);
         }
