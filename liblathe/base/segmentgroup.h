@@ -20,6 +20,7 @@ namespace liblathe
     public:
         static constexpr float offsetTolerance = 0.05f;
         static constexpr double defeatureResolution = 0.01;
+        static constexpr float offsetSimplifyResolution = 0.01f;
         static constexpr float connectionTolerance = 1e-4f;
 
         SegmentGroup();

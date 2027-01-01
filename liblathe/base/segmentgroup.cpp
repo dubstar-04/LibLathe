@@ -241,9 +241,8 @@ namespace liblathe
         }
 
         // attempt simplification
-        float resolution = 0.01;
         std::vector<Point> defeatured_points;
-        this->rdp(offset, resolution, defeatured_points);
+        this->rdp(offset, offsetSimplifyResolution, defeatured_points);
         qt.validateContour(defeatured_points);
         return this->fromPoints(defeatured_points);
     }
@@ -922,17 +921,8 @@ namespace liblathe
 
     SegmentGroup SegmentGroup::copy()
     {
-        // Copy all segment endpoints and bulges into an independent group //
-        SegmentGroup segmentGroup = SegmentGroup();
-
-        for (auto &segment : this->segments)
-        {
-            Point start = Point(segment.start.X, segment.start.Z);
-            Point end = Point(segment.end.X, segment.end.Z);
-            segmentGroup.addSegment(Segment(start, end, segment.bulge));
-        }
-
-        return segmentGroup;
+        // Segments hold their points by value, so a value copy is independent //
+        return *this;
     }
 
     SegmentGroup SegmentGroup::reversed() const

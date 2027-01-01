@@ -48,47 +48,6 @@ class Path:
         cmd = Command('G18')  # xz plane
         self.commands.append(cmd)
 
-    def get_min_retract_x(self, segment, pass_segments, operation):
-        """ returns the minimum x retract based on the current segments and the partSegments """
-
-        # partSegments = partSegmentGroup.getSegments()
-        currentIdx = pass_segments.index(segment)
-        x_values = []
-
-        # get the XMax from the current pass segments
-        for idx, seg in enumerate(pass_segments):
-            x_values.extend([seg.Boundbox().XMin, seg.Boundbox().XMax])
-            if idx == currentIdx:
-                break
-
-        # get the XMax from the part segments up to the z position of the current segment
-        seg_ZMax = segment.Boundbox().ZMax
-        for part_seg in operation.partSegmentGroup.getSegments():
-
-            part_seg_ZMax = part_seg.Boundbox().ZMax
-            x_values.extend([part_seg.Boundbox().XMin, part_seg.Boundbox().XMax])
-
-            if part_seg_ZMax < seg_ZMax:
-                break
-
-        min_retract_x = max(x_values, key=abs)
-        return min_retract_x
-
-    def previous_segment_connected(self, segments, segment):
-        """returns bool if segment is connect to the previous segment"""
-
-        currentIdx = segments.index(segment)
-        previousIdx = currentIdx - 1
-
-        if not currentIdx == 0:
-            currentStartPt = segment.start
-            previousEndPt = segments[previousIdx].end
-
-            if currentStartPt.isSame(previousEndPt):
-                return True
-
-        return False
-
     def fromSegmentGroup(self, operation, segmentGroup, *, protect_part=False,
                          direction=RoutingDirection.AUTO, radial_clearance=None,
                          return_to_clearance=False, contain_feeds=True, inside_access=False):

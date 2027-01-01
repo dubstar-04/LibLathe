@@ -1,7 +1,7 @@
 import math
 
 import liblathe.op.base
-from liblathe.op.base import RetractMode
+from liblathe.op.base import MAX_PECKS, RetractMode
 from liblathe.base.point import Point
 from liblathe.base.segment import Segment
 from liblathe.base.segmentgroup import SegmentGroup
@@ -10,7 +10,6 @@ from liblathe.gcode.command import Command
 from liblathe.gcode.path import RoutingDirection
 
 TOLERANCE = 1e-5
-MAX_PECKS = 10000
 
 
 class PartoffOP(liblathe.op.base.BaseOP):
