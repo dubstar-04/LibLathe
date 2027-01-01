@@ -37,7 +37,7 @@ namespace liblathe
         SegmentGroup reflectX(double radius = 0) const;
         // C++ accessor without copying geometry; throws invalid_argument if empty.
         const Point &getStartPoint() const;
-        void extend(SegmentGroup segmentgroup);
+        void extend(const SegmentGroup &segmentgroup);
         int count();
         BoundBox boundbox();
         Point getRadialContactPoint();

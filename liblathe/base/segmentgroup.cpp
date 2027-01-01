@@ -156,11 +156,10 @@ namespace liblathe
         return this->segments.front().start;
     }
 
-    void SegmentGroup::extend(SegmentGroup segmentgroup)
+    void SegmentGroup::extend(const SegmentGroup &segmentgroup)
     {
         // Add segment group to this segmentgroup //
-        std::vector<Segment> segs = segmentgroup.getSegments();
-        this->segments.insert(segments.end(), segs.begin(), segs.end());
+        this->segments.insert(this->segments.end(), segmentgroup.segments.begin(), segmentgroup.segments.end());
     }
 
     int SegmentGroup::count()
@@ -178,31 +177,17 @@ namespace liblathe
             return BoundBox(Point(), Point());
         }
 
-        std::vector<float> xvalues;
-        std::vector<float> zvalues;
-
-        // collect all points from each segment by direction
+        BoundBox bounds = this->segments.front().Boundbox();
         for (auto &segment : this->segments)
         {
             BoundBox bb = segment.Boundbox();
-
-            xvalues.push_back(bb.XMin);
-            xvalues.push_back(bb.XMax);
-
-            zvalues.push_back(bb.ZMin);
-            zvalues.push_back(bb.ZMax);
+            bounds.XMin = std::min(bounds.XMin, bb.XMin);
+            bounds.XMax = std::max(bounds.XMax, bb.XMax);
+            bounds.ZMin = std::min(bounds.ZMin, bb.ZMin);
+            bounds.ZMax = std::max(bounds.ZMax, bb.ZMax);
         }
 
-        float XMin = *std::min_element(std::begin(xvalues), std::end(xvalues));
-        float XMax = *std::max_element(std::begin(xvalues), std::end(xvalues));
-        float ZMin = *std::min_element(zvalues.begin(), zvalues.end());
-        float ZMax = *std::max_element(zvalues.begin(), zvalues.end());
-
-        Point pt1 = Point(XMin, ZMin);
-        Point pt2 = Point(XMax, ZMax);
-        BoundBox segmentgroupBoundBox = BoundBox(pt1, pt2);
-
-        return segmentgroupBoundBox;
+        return bounds;
     }
 
     bool SegmentGroup::intersectsGroup(SegmentGroup segmentGroup)
