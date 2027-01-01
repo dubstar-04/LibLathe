@@ -274,6 +274,12 @@ class test_Path(unittest.TestCase):
         self.assertEqual(withdrawal.get_movement(), 'G1')
         self.assertAlmostEqual(withdrawal.getParams()['X'], self.operation.containment.XMax)
 
+    def test_failed_routing_does_not_cache_uncut_stock(self):
+        self.sweep.side_effect = RuntimeError
+        with self.assertRaises(ValueError):
+            self.route(RoutingDirection.AUTO)
+        self.assertIsNone(self.path._uncut)
+
     def test_auto_prefers_cut_aligned_boundary_entry(self):
         self.route(RoutingDirection.AUTO)
         moves = self.path.commands[1:]

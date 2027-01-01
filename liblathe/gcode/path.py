@@ -176,9 +176,8 @@ class Path:
                 raise ValueError("Local radial clearance is inside the prepared stock clearance")
             x_clear = radial_clearance
         commands = []
-        if self._uncut is None:
-            self._uncut = uncut_stock(limits, tool, tool_bounds)
-        outline, chord_error, uncut = self._uncut
+        # kept local until routing succeeds, so a failed call leaves no cached stock behind
+        outline, chord_error, uncut = self._uncut or uncut_stock(limits, tool, tool_bounds)
         if uncut is not None:
             uncut = uncut.copy()
 
