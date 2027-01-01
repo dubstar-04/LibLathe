@@ -9,6 +9,11 @@ from liblathe.base.segmentgroup import SegmentGroup
 from liblathe.gcode.path import RoutingDirection
 from liblathe.op.reachable_profile import ReachableProfile
 
+# Keeps the sampled tool-origin limit reachable from outside the part.
+_PROFILE_CLEARANCE = 0.01
+# Keeps moves beside a finished face above the sweep check's coordinate-scaled contact tolerance.
+_FACE_CLEARANCE = 1e-4
+
 
 class RoughOP(liblathe.op.base.BaseOP):
 
@@ -39,7 +44,7 @@ class RoughOP(liblathe.op.base.BaseOP):
 
         # Keep the tool-origin limit reachable from outside the part and leave
         # the requested allowance using the sampled defeature profile.
-        profile = ReachableProfile(defeature_result.samples).offset(0.01 + self.stock_to_leave)
+        profile = ReachableProfile(defeature_result.samples).offset(_PROFILE_CLEARANCE + self.stock_to_leave)
         if self.direction == Direction.RADIAL:
             tool_paths = self._generate_radial_paths(profile, internal_offset)
         else:
@@ -117,18 +122,19 @@ class RoughOP(liblathe.op.base.BaseOP):
             raise ValueError("Radial roughing containment does not reach the reachable profile")
         rise = 0.0 if self.allow_grooving else self._pull_off_rise()
         z_high = max(z_low, self.containment.ZMax - rise)
-        z_stations = self._stations_descending(z_high, z_low, min(self.pass_offset, tool_width))
-        z_stations = sorted(set(z_stations) | set(self._radial_wall_stations(profile, z_high, z_low)),
-                            reverse=True)
+        faces = [self._face_station(tool, z_pos, radial_limit, toward, z_high, z_low)
+                 for z_pos, radial_limit, toward in self._radial_wall_stations(profile, z_high, z_low)]
+        stations = self._radial_stations(z_high, z_low, faces, min(self.pass_offset, tool_width))
 
         x_min = self.containment.XMin
         x_max = self.containment.XMax
         tool_paths = []
-        for z_pos in z_stations:
-            if z_pos > profile.samples[0].Z:
-                radial_limit = profile.samples[0].X
-            else:
-                radial_limit = profile.value_at(z_pos)
+        for z_pos, radial_limit in stations:
+            if radial_limit is None:
+                if z_pos > profile.samples[0].Z:
+                    radial_limit = profile.samples[0].X
+                else:
+                    radial_limit = profile.value_at(z_pos)
             end_x = max(x_min, radial_limit)
             if end_x >= x_max - 1e-6:
                 continue
@@ -182,9 +188,49 @@ class RoughOP(liblathe.op.base.BaseOP):
             "Cannot pull the tool off the radial roughing face at Z %.4f without "
             "leaving containment or colliding with the part" % end.Z)
 
+    def _face_station(self, tool, z_pos, radial_limit, toward, z_high, z_low):
+        """Move a wall station onto its face, leaving only the stock allowance.
+
+        The sampled profile keeps a clearance and rounds walls outward, so its
+        wall station stops short of the face it is meant to finish.
+        """
+        start = Point(self.containment.XMax, z_pos)
+        end = Point(max(self.containment.XMin, radial_limit), z_pos)
+        if end.X >= start.X - 1e-6:
+            return z_pos, radial_limit
+        reach = _PROFILE_CLEARANCE + self.stock_to_leave + 2 * SegmentGroup.defeatureResolution
+        contact = self.partSegmentGroup.translateToContact(tool, start, end, Point(0, toward * reach))
+        face = contact.Z - toward * (self.stock_to_leave + _FACE_CLEARANCE)
+        if (face - z_pos) * toward <= 0:
+            return z_pos, radial_limit
+        return min(z_high, max(z_low, face)), radial_limit
+
+    @classmethod
+    def _radial_stations(cls, z_high, z_low, faces, max_step):
+        """Space (Z, radial limit) stations evenly between the range ends and the faces.
+
+        Anchors closer than the scan resolution are one cut; a face station wins
+        because its radial limit reaches the face. A None limit follows the profile.
+        """
+        anchors = sorted([(z_high, None), (z_low, None), *faces], key=lambda anchor: -anchor[0])
+        merged = []
+        for z_pos, radial_limit in anchors:
+            if merged and merged[-1][0] - z_pos < SegmentGroup.defeatureResolution:
+                if radial_limit is None:
+                    continue
+                if merged[-1][1] is None:
+                    merged[-1] = (z_pos, radial_limit)
+                    continue
+            merged.append((z_pos, radial_limit))
+        stations = merged[:1]
+        for (high, _), (low, radial_limit) in zip(merged, merged[1:]):
+            stations.extend((z_pos, None) for z_pos in cls._stations_descending(high, low, max_step)[1:-1])
+            stations.append((low, radial_limit))
+        return stations
+
     @staticmethod
     def _radial_wall_stations(profile, z_high, z_low):
-        """Return the low-radius stations beside each abrupt wall in the reachable radius.
+        """Return (Z, radial limit, toward wall) beside each abrupt wall in the reachable radius.
 
         Samples run along -Z, so a rise is a wall on the -Z side and a fall is a wall
         on the +Z side. Evenly spaced stations would otherwise stop short of either wall.
@@ -196,13 +242,13 @@ class RoughOP(liblathe.op.base.BaseOP):
             rising = following.X - current.X > threshold
             continued_rise = index > 0 and current.X - samples[index - 1].X > threshold
             if rising and not continued_rise and z_low <= current.Z <= z_high:
-                stations.append(current.Z)
+                stations.append((current.Z, current.X, -1))
 
             falling = current.X - following.X > threshold
             continued_fall = (index + 2 < len(samples)
                               and following.X - samples[index + 2].X > threshold)
             if falling and not continued_fall and z_low <= following.Z <= z_high:
-                stations.append(following.Z)
+                stations.append((following.Z, following.X, 1))
         return stations
 
     def generateGCode(self):

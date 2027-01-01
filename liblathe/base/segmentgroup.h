@@ -50,6 +50,8 @@ namespace liblathe
         void validateToolSweep(SegmentGroup tool, Point start, Point end);
         void validateToolSweeps(const SegmentGroup &tool,
                                const std::vector<std::pair<Point, Point>> &moves);
+        // Return the start of the furthest certified translation of a clear sweep along offset //
+        Point translateToContact(const SegmentGroup &tool, Point start, Point end, Point offset);
         SegmentGroup defeature(BoundBox stock, SegmentGroup tool, bool allow_grooving);
         DefeatureResult defeatureWithSamples(BoundBox stock, SegmentGroup tool,
                                               bool allow_grooving);

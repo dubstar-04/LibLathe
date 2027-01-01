@@ -287,6 +287,46 @@ namespace liblathe
         }
     }
 
+    Point SegmentGroup::translateToContact(const SegmentGroup &tool, Point start, Point end, Point offset)
+    {
+        // Bisect the shift of a certified sweep toward the part until coordinate precision //
+        const auto partGeometry = this->prepareGeometry();
+        auto toolSnapshot = tool;
+        const auto toolGeometry = toolSnapshot.prepareGeometry();
+        partGeometry.validateToolSweep(toolGeometry, start, end);
+        const auto shifted = [&](const Point &point, double fraction)
+        {
+            return Point(float(point.X + fraction * offset.X), float(point.Z + fraction * offset.Z));
+        };
+        const auto clear = [&](double fraction)
+        {
+            try
+            {
+                partGeometry.validateToolSweep(toolGeometry, shifted(start, fraction), shifted(end, fraction));
+                return true;
+            }
+            catch (const std::runtime_error &)
+            {
+                return false;
+            }
+        };
+        if (clear(1.0))
+            return shifted(start, 1.0);
+        double low = 0.0;
+        double high = 1.0;
+        while (true)
+        {
+            const double middle = (low + high) / 2;
+            const Point candidate = shifted(start, middle);
+            const Point lowPoint = shifted(start, low);
+            const Point highPoint = shifted(start, high);
+            if ((candidate.X == lowPoint.X && candidate.Z == lowPoint.Z) ||
+                (candidate.X == highPoint.X && candidate.Z == highPoint.Z))
+                return lowPoint;
+            (clear(middle) ? low : high) = middle;
+        }
+    }
+
     void SegmentGroup::PreparedGeometry::validateToolSweep(
         const PreparedGeometry &tool, Point start, Point end) const
     {

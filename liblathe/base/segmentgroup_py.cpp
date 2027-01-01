@@ -122,6 +122,11 @@ PYBIND11_MODULE(segmentgroup, m)
          .def("validateToolSweeps", &SegmentGroup::validateToolSweeps,
               "Certify ordered (start, end) translations using one part/tool snapshot. "
               "Raise on the first collision or uncertifiable sweep; an empty list is a no-op.")
+         .def("translateToContact", &SegmentGroup::translateToContact,
+              py::arg("tool"), py::arg("start"), py::arg("end"), py::arg("offset"),
+              "Return the start of the furthest certified translation of a clear "
+              "(start, end) sweep along offset, up to the full offset. "
+              "Raise RuntimeError when the untranslated sweep is not clear.")
          .def("validate", &SegmentGroup::validate)
          .def("fromPoints", &SegmentGroup::fromPoints)
          .def("reduce", &SegmentGroup::reduce)

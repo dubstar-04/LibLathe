@@ -200,7 +200,7 @@ class test_RoughOP(unittest.TestCase):
 
         strokes = [group.getSegments()[0] for group in operation.tool_paths]
         self.assertEqual([round(stroke.start.Z, 2) for stroke in strokes],
-                         [4.29, 3.43, 2.58, 1.72, 0.86, 0.03])
+                         [4.29, 3.43, 2.58, 1.72, 0.86, 0.0])
         for stroke in strokes:
             self.assertAlmostEqual(stroke.start.X, 12, delta=1e-5)
             self.assertAlmostEqual(stroke.end.X, 2, delta=0.01)
