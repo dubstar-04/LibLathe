@@ -6,6 +6,7 @@
 
 #include "segmentgroup.h"
 #include "quadtree.h"
+#include "roughprofile.h"
 
 namespace liblathe
 {
@@ -480,7 +481,7 @@ namespace liblathe
 
     SegmentGroup SegmentGroup::defeature(BoundBox stock, SegmentGroup tool, bool allow_grooving)
     {
-        return defeatureWithSamples(stock, std::move(tool), allow_grooving).contour;
+        return defeatureImpl(stock, std::move(tool), allow_grooving, false).contour;
     }
 
     class SegmentGroup::DefeatureScan
@@ -680,8 +681,14 @@ namespace liblathe
         }
     };
 
-    DefeatureResult SegmentGroup::defeatureWithSamples(BoundBox stock, SegmentGroup tool,
-                                                        bool allow_grooving)
+    DefeatureResult SegmentGroup::defeatureWithProfile(BoundBox stock, SegmentGroup tool,
+                                                       bool allow_grooving)
+    {
+        return defeatureImpl(stock, std::move(tool), allow_grooving, true);
+    }
+
+    DefeatureResult SegmentGroup::defeatureImpl(BoundBox stock, SegmentGroup tool,
+                                                bool allow_grooving, bool includeProfile)
     {
         // Build a tool-origin boundary with full-insert clearance and certified connectors //
         const BoundBox partBounds = this->boundbox();
@@ -703,7 +710,11 @@ namespace liblathe
 
         std::vector<Point> samples = scan.scanProfile(start.Z, zMin, allow_grooving, points);
         const std::vector<Point> safePoints = scan.connect(points);
-        return {this->fromPoints(scan.reduce(safePoints)), std::move(samples)};
+        SegmentGroup contour = this->fromPoints(scan.reduce(safePoints));
+        SegmentGroup profile;
+        if (includeProfile)
+            profile = roughprofile::fromSamples(this->fromPoints(samples));
+        return {std::move(contour), std::move(profile)};
     }
 
     bool SegmentGroup::PreparedGeometry::sweepIsClear(const PreparedGeometry &tool, Point start, Point end) const

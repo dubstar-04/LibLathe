@@ -53,8 +53,8 @@ namespace liblathe
         // Return the start of the furthest certified translation of a clear sweep along offset //
         Point translateToContact(const SegmentGroup &tool, Point start, Point end, Point offset);
         SegmentGroup defeature(BoundBox stock, SegmentGroup tool, bool allow_grooving);
-        DefeatureResult defeatureWithSamples(BoundBox stock, SegmentGroup tool,
-                                              bool allow_grooving);
+        DefeatureResult defeatureWithProfile(BoundBox stock, SegmentGroup tool,
+                                             bool allow_grooving);
         // Throws invalid_argument for nonfinite geometry or segments that are not
         // connected end to start within connectionTolerance.
         void validate();
@@ -107,6 +107,8 @@ namespace liblathe
             bool sweepIsClear(const PreparedGeometry &tool, Point start, Point end) const;
         };
         class DefeatureScan;
+        DefeatureResult defeatureImpl(BoundBox stock, SegmentGroup tool,
+                                      bool allow_grooving, bool includeProfile);
         PreparedGeometry prepareGeometry();
         std::vector<Segment> segments;
         std::array<Segment, 3> axisClosure();
@@ -116,7 +118,7 @@ namespace liblathe
     struct DefeatureResult
     {
         SegmentGroup contour;
-        std::vector<Point> samples;
+        SegmentGroup profile;
     };
 
 }

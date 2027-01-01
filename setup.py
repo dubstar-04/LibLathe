@@ -43,6 +43,7 @@ segment = Pybind11Extension('liblathe.base.segment',
 segmentgroup = Pybind11Extension('liblathe.base.segmentgroup',
                                  ['liblathe/base/segmentgroup_py.cpp',
                                   'liblathe/base/segmentgroup.cpp',
+                                  'liblathe/base/roughprofile.cpp',
                                   'liblathe/base/point.cpp',
                                   'liblathe/base/boundbox.cpp',
                                   'liblathe/base/segment.cpp',
@@ -52,17 +53,12 @@ segmentgroup = Pybind11Extension('liblathe.base.segmentgroup',
 quadtree = Pybind11Extension('liblathe.base.quadtree',
                              ['liblathe/base/quadtree_py.cpp',
                               'liblathe/base/quadtree.cpp',
+                              'liblathe/base/roughprofile.cpp',
                               'liblathe/base/boundbox.cpp',
                               'liblathe/base/point.cpp',
                               'liblathe/base/segment.cpp',
                               'liblathe/base/segmentgroup.cpp'],
                              cxx_std=CXX_STD)
-
-reachableprofile = Pybind11Extension('liblathe.base.reachableprofile',
-                                     ['liblathe/base/reachableprofile_py.cpp',
-                                      'liblathe/base/reachableprofile.cpp',
-                                      'liblathe/base/point.cpp'],
-                                     cxx_std=CXX_STD)
 
 stockpreview = Pybind11Extension('liblathe.base.stockpreview',
                                  ['liblathe/base/stockpreview_py.cpp',
@@ -85,7 +81,7 @@ setup(
     packages=["liblathe", "liblathe.op", "liblathe.tool", "liblathe.gcode", "liblathe.debug"],
     python_requires='>=3.10',
     extras_require={'dev': ['pillow']},
-    ext_modules=[point, boundbox, segment, segmentgroup, quadtree, reachableprofile, stockpreview],
+    ext_modules=[point, boundbox, segment, segmentgroup, quadtree, stockpreview],
 
     classifiers=[
         'Development Status :: 2 - Pre-Alpha',

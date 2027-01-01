@@ -2,6 +2,7 @@
 #include <pybind11/stl.h>
 
 #include "segmentgroup.h"
+#include "roughprofile.h"
 
 namespace py = pybind11;
 
@@ -16,8 +17,8 @@ PYBIND11_MODULE(segmentgroup, m)
          py::class_<DefeatureResult>(m, "DefeatureResult")
              .def_readonly("contour", &DefeatureResult::contour,
                           "Collision-free simplified contour with certified connectors.")
-             .def_readonly("samples", &DefeatureResult::samples,
-                          "Accepted radial scan origins before connector construction and simplification.");
+             .def_readonly("profile", &DefeatureResult::profile,
+                          "Conservative monotone roughing envelope as a lines-only SegmentGroup.");
 
      // bindings to segmentgroup class
      py::class_<SegmentGroup>(m, "SegmentGroup")
@@ -56,8 +57,8 @@ PYBIND11_MODULE(segmentgroup, m)
               "Raises RuntimeError for detected zero-width branches, uncertifiable "
               "chords or fewer than two contour points. Does not guarantee completeness.")
          .def("defeature", &SegmentGroup::defeature)
-         .def("defeatureWithSamples", &SegmentGroup::defeatureWithSamples,
-              "Return the defeatured contour and accepted radial scan origins.")
+         .def("defeatureWithProfile", &SegmentGroup::defeatureWithProfile,
+              "Return the defeatured contour and conservative roughing envelope.")
          .def("validateToolSweep", &SegmentGroup::validateToolSweep,
               "Certify full-insert clearance throughout a straight translation. "
               "Raise RuntimeError for collisions or uncertifiable sweeps.")
@@ -80,4 +81,13 @@ PYBIND11_MODULE(segmentgroup, m)
               "Classify a point against the profile closed along the axis. "
               "Closed profiles add no edges; endpoints at the same Z close directly. "
               "Boundary points count as inside; empty geometry raises ValueError.");
+
+     m.def("rough_profile_from_samples", &roughprofile::fromSamples, py::arg("samples"),
+           "Widen abrupt radial walls in a strictly descending, lines-only sampled SegmentGroup.");
+     m.def("rough_profile_offset", &roughprofile::offset, py::arg("profile"), py::arg("distance"));
+     m.def("rough_profile_intervals_below", &roughprofile::intervalsBelow,
+           py::arg("profile"), py::arg("radial_limit"));
+     m.def("rough_profile_value_at", &roughprofile::valueAt,
+           py::arg("profile"), py::arg("axial_position"));
+     m.def("rough_profile_walls", &roughprofile::walls, py::arg("profile"));
 }

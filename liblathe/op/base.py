@@ -296,17 +296,17 @@ class BaseOP:
 
     def _defeature_profile(self, allow_grooving):
         """Return the simplified tool-accessible contour."""
-        return self._defeature_profile_with_samples(allow_grooving).contour
+        return self._defeature_profile_with_profile(allow_grooving).contour
 
-    def _defeature_profile_with_samples(self, allow_grooving):
-        """Return scan samples and contour without shortening the contact-space scan."""
+    def _defeature_profile_with_profile(self, allow_grooving):
+        """Return the certified contour and monotone roughing envelope."""
         tool = self.tool.get_segmentgroup()
         contact = tool.getRadialContactPoint()
         # Native defeature subtracts contact.Z and excludes its lower endpoint.
         scan_min = self.containment.ZMin + min(0, contact.Z) - 2 * SegmentGroup.defeatureResolution
         scan = BoundBox(Point(self.containment.XMin, scan_min),
                         Point(self.containment.XMax, self.containment.ZMax))
-        return self.partSegmentGroup.defeatureWithSamples(scan, tool, allow_grooving)
+        return self.partSegmentGroup.defeatureWithProfile(scan, tool, allow_grooving)
 
     def generateGCode(self):
         """Route contained passes from outermost to innermost."""

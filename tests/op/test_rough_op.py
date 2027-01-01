@@ -255,7 +255,7 @@ class test_RoughOP(unittest.TestCase):
         # A -Z lead-out never rises off the face, so only the +Z fallback can escape.
         operation.leadout_angle = math.pi
         end = operation.tool_paths[-1].getSegments()[0].end
-        part = operation._defeature_profile_with_samples(False).contour.offset(-0.1)
+        part = operation._defeature_profile_with_profile(False).contour.offset(-0.1)
         pull_off = operation._radial_pull_off(end, operation.tool.get_segmentgroup(), part)
         self.assertAlmostEqual(pull_off.X, end.X, delta=1e-5)
         self.assertGreater(pull_off.Z, end.Z)

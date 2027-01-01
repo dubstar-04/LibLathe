@@ -75,6 +75,10 @@ certify a pre-existing opening or bar/holder clearance.
 
 All operations inherit `pass_offset` from the base class. It is radial for
 roughing/threading, normal to the contour for profiling and unused for parting.
+Roughing's monotone reachable envelope is a lines-only `SegmentGroup`, distinct
+from the collision-certified defeature contour. Native rough-profile algorithms
+offset and query that envelope; the contour offset is not a substitute at groove
+walls.
 Rough directions `-Z` and `+Z` make axial passes; `Radial` makes one full radial
 stroke per axial station and covers facing and groove roughing. Facing ends in
 a +Z pull-off; groove-enabled strokes withdraw radially through the plunge.
@@ -147,7 +151,7 @@ clearance checks are unchanged.
 
 Rough and Profile share an Internal frame in `BaseOP`. It maps selected part
 geometry and containment with `X' = R - X`, reflects the tool-relative X
-coordinates, plans using the ordinary reachable-profile/contour strategies,
+coordinates, plans using the ordinary monotone-envelope/contour strategies,
 then maps paths and G-code back to physical X. Arc offsets are reflected and
 clockwise/counter-clockwise commands are exchanged. This frame is composed
 after Near/Far normalization; it does not mutate caller geometry or change the
