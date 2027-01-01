@@ -130,27 +130,16 @@ class BaseOP:
             planning = copy(self)
             planning.tool_paths = []
             planning.clearing_paths = []
-            planning.containment = BoundBox(Point(-self.containment.XMax, self.containment.ZMin),
-                                      Point(-self.containment.XMin, self.containment.ZMax))
+            planning.containment = self._reflect_bounds(self.containment, 0)
             if self.stock is not None:
-                planning.stock = BoundBox(
-                    Point(-self.stock.XMax, self.stock.ZMin),
-                    Point(-self.stock.XMin, self.stock.ZMax))
+                planning.stock = self._reflect_bounds(self.stock, 0)
             planning.partSegmentGroup = self.partSegmentGroup.reflectX()
             planning.tool = copy(self.tool)
             planning.tool.segmentGroup = self.tool.get_segmentgroup().reflectX()
             planning.tool.tool_rotation = 0
             planning.tool.side = ToolSide.NEAR
             commands = planning._get_gcode()
-            result = []
-            for command in commands:
-                parameters = dict(command.getParams())
-                for name in ("X", "I"):
-                    if name in parameters:
-                        parameters[name] = -parameters[name]
-                movement = {"G2": "G3", "G3": "G2", "G02": "G03", "G03": "G02"}.get(
-                    command.get_movement(), command.get_movement())
-                result.append(Command(movement, parameters))
+            result = self._reflect_commands(commands, 0)
             for name in ("tool_paths", "clearing_paths"):
                 physical_paths = getattr(self, name)
                 for group in getattr(planning, name):
@@ -190,33 +179,41 @@ class BaseOP:
         planning.inside_access = True
         planning.tool_paths = []
         planning.clearing_paths = []
-        planning.containment = BoundBox(
-            Point(frame_radius - limits.XMax, limits.ZMin),
-            Point(frame_radius - limits.XMin, limits.ZMax))
+        planning.containment = self._reflect_bounds(limits, frame_radius)
         planning.partSegmentGroup = self.partSegmentGroup.reflectX(frame_radius)
         if self.stock is not None:
-            planning.stock = BoundBox(
-                Point(frame_radius - self.stock.XMax, self.stock.ZMin),
-                Point(frame_radius - self.stock.XMin, self.stock.ZMax))
+            planning.stock = self._reflect_bounds(self.stock, frame_radius)
         planning.tool = copy(self.tool)
         planning.tool.segmentGroup = tool.reflectX()
         planning.tool.tool_rotation = 0
         planning.generatePath()
         commands = planning.generateGCode()
 
+        result = self._reflect_commands(commands, frame_radius)
+        for name in ("tool_paths", "clearing_paths"):
+            setattr(self, name, [group.reflectX(frame_radius)
+                                 for group in getattr(planning, name)])
+        return result
+
+    @staticmethod
+    def _reflect_bounds(bounds, radius):
+        reflect = (lambda x: -x) if radius == 0 else (lambda x: radius - x)
+        return BoundBox(Point(reflect(bounds.XMax), bounds.ZMin),
+                        Point(reflect(bounds.XMin), bounds.ZMax))
+
+    @staticmethod
+    def _reflect_commands(commands, radius):
         result = []
         for command in commands:
             parameters = dict(command.getParams())
             if "X" in parameters:
-                parameters["X"] = frame_radius - parameters["X"]
+                parameters["X"] = (-parameters["X"] if radius == 0
+                                   else radius - parameters["X"])
             if "I" in parameters:
                 parameters["I"] = -parameters["I"]
             movement = {"G2": "G3", "G3": "G2", "G02": "G03", "G03": "G02"}.get(
                 command.get_movement(), command.get_movement())
             result.append(Command(movement, parameters))
-        for name in ("tool_paths", "clearing_paths"):
-            setattr(self, name, [group.reflectX(frame_radius)
-                                 for group in getattr(planning, name)])
         return result
 
     def generatePath(self):

@@ -1,3 +1,4 @@
+import math
 import unittest
 
 from liblathe.op.base import BaseOP
@@ -114,6 +115,13 @@ class test_BaseOP(unittest.TestCase):
         operation.containment = BoundBox(Point(0, -20), Point(15, 5))
         with self.assertRaisesRegex(ValueError, "negative X"):
             operation.getGCode()
+
+    def test_reflected_zero_preserves_far_side_sign(self):
+        reflected = self.baseop._reflect_commands(
+            [Command("G2", {"X": 0.0, "I": 0.0})], 0)
+        self.assertEqual(reflected[0].get_movement(), "G3")
+        self.assertLess(math.copysign(1, reflected[0].getParams()["X"]), 0)
+        self.assertLess(math.copysign(1, reflected[0].getParams()["I"]), 0)
 
     def test_getParams(self):
         params = self.baseop.getParams()
