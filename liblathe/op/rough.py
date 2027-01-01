@@ -242,24 +242,9 @@ class RoughOP(liblathe.op.base.BaseOP):
     def _radial_wall_stations(profile, z_high, z_low):
         """Return (Z, radial limit, toward wall) beside each abrupt wall in the reachable radius.
 
-        Samples run along -Z, so a rise is a wall on the -Z side and a fall is a wall
-        on the +Z side. Evenly spaced stations would otherwise stop short of either wall.
+        Evenly spaced stations would otherwise stop short of either wall.
         """
-        samples = profile.samples
-        threshold = SegmentGroup.offsetTolerance
-        stations = []
-        for index, (current, following) in enumerate(zip(samples, samples[1:])):
-            rising = following.X - current.X > threshold
-            continued_rise = index > 0 and current.X - samples[index - 1].X > threshold
-            if rising and not continued_rise and z_low <= current.Z <= z_high:
-                stations.append((current.Z, current.X, -1))
-
-            falling = current.X - following.X > threshold
-            continued_fall = (index + 2 < len(samples)
-                              and following.X - samples[index + 2].X > threshold)
-            if falling and not continued_fall and z_low <= following.Z <= z_high:
-                stations.append((following.Z, following.X, 1))
-        return stations
+        return [wall for wall in profile.walls() if z_low <= wall[0] <= z_high]
 
     def generateGCode(self):
         if self.direction == Direction.RADIAL:

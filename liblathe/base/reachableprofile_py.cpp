@@ -19,5 +19,7 @@ PYBIND11_MODULE(reachableprofile, m)
          .def("intervals_below", &ReachableProfile::intervalsBelow, py::arg("radial_limit"))
          .def("intervals_between", &ReachableProfile::intervalsBetween,
               py::arg("lower_limit"), py::arg("upper_limit"))
-         .def("value_at", &ReachableProfile::valueAt, py::arg("axial_position"));
+         .def("value_at", &ReachableProfile::valueAt, py::arg("axial_position"))
+         .def("walls", &ReachableProfile::walls,
+              "Return (Z, X, toward) at the foot of each abrupt wall, toward being the wall side along Z.");
 }

@@ -42,11 +42,9 @@ namespace liblathe
         {
             for (size_t index = 0; index + 1 < source.size(); ++index)
             {
-                const double first = source[index].X;
-                const double second = source[index + 1].X;
-                if (std::abs(first - second) > sampledWallThreshold)
+                if (wallStep(source, index) != 0)
                 {
-                    const double outer = std::max(first, second);
+                    const double outer = std::max<double>(source[index].X, source[index + 1].X);
                     radial[index] = std::max(radial[index], outer);
                     radial[index + 1] = std::max(radial[index + 1], outer);
                 }
@@ -59,6 +57,29 @@ namespace liblathe
         this->ascending.assign(this->samples.rbegin(), this->samples.rend());
         for (const Point &point : this->ascending)
             this->ascendingZ.push_back(point.Z);
+    }
+
+    double ReachableProfile::wallStep(const std::vector<Point> &samples, size_t index)
+    {
+        const double step = double(samples[index + 1].X) - samples[index].X;
+        return std::abs(step) > sampledWallThreshold ? step : 0;
+    }
+
+    std::vector<std::tuple<double, double, int>> ReachableProfile::walls() const
+    {
+        // Report only the first step of a rise and the last step of a fall, where the wall meets the floor //
+        std::vector<std::tuple<double, double, int>> result;
+        for (size_t index = 0; index + 1 < this->samples.size(); ++index)
+        {
+            const double step = wallStep(this->samples, index);
+            const Point &current = this->samples[index];
+            const Point &following = this->samples[index + 1];
+            if (step > 0 && !(index > 0 && wallStep(this->samples, index - 1) > 0))
+                result.emplace_back(current.Z, current.X, -1);
+            if (step < 0 && !(index + 2 < this->samples.size() && wallStep(this->samples, index + 1) < 0))
+                result.emplace_back(following.Z, following.X, 1);
+        }
+        return result;
     }
 
     const std::vector<Point> &ReachableProfile::getSamples() const

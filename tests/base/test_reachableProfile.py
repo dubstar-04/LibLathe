@@ -92,3 +92,13 @@ def test_profile_helpers_reject_invalid_samples_and_offsets():
     assert profile.value_at(-0.5) == pytest.approx(10)
     with pytest.raises(ValueError, match="outside"):
         profile.value_at(1)
+
+
+def test_walls_reports_the_foot_of_each_groove_wall():
+    # the constructor widens each wall outward, leaving the floor from Z -3 to -4
+    profile = ReachableProfile([
+        Point(15, 0), Point(15, -1), Point(10, -2), Point(10, -3),
+        Point(10, -4), Point(10, -5), Point(15, -6), Point(15, -7),
+    ])
+
+    assert profile.walls() == [(-3, 10, 1), (-4, 10, -1)]
