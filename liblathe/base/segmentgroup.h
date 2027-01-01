@@ -41,7 +41,7 @@ namespace liblathe
         int count();
         BoundBox boundbox();
         Point getRadialContactPoint();
-        bool intersectsGroup(SegmentGroup segmentGroup);
+        bool intersectsGroup(const SegmentGroup &segmentGroup);
         // Throws invalid_argument for empty geometry or nonfinite offsets,
         // runtime_error if fewer than two distinct contour points are produced or
         // connecting chords cannot be certified within offsetTolerance.

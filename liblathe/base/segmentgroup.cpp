@@ -1,4 +1,3 @@
-#include <iostream>
 #include <cmath>
 #include <stdexcept>
 #include <array>
@@ -57,27 +56,20 @@ namespace liblathe
                      first.ZMax < second.ZMin || first.ZMin > second.ZMax);
         }
 
-        bool intersectsAt(const std::vector<IntersectionSegment> &part,
-                          const std::vector<IntersectionSegment> &tool, const Point &position)
+        bool intersects(const std::vector<IntersectionSegment> &tool,
+                        const std::vector<IntersectionSegment> &part)
         {
-            // Test translated tool edges against part edges, pruning disjoint bounds //
+            // Preserve tool-first narrow-phase order while pruning disjoint edge pairs //
             for (const auto &edge : tool)
             {
-                BoundBox bounds = edge.bounds;
-                bounds.XMin += position.X;
-                bounds.XMax += position.X;
-                bounds.ZMin += position.Z;
-                bounds.ZMax += position.Z;
                 for (const auto &target : part)
                 {
-                    if (!boundsOverlap(bounds, target.bounds))
-                        continue;
-                    Segment translated(
-                        Point(edge.segment.start.X + position.X, edge.segment.start.Z + position.Z),
-                        Point(edge.segment.end.X + position.X, edge.segment.end.Z + position.Z),
-                        edge.segment.bulge);
-                    if (!translated.intersect(target.segment, false).empty())
-                        return true;
+                    if (boundsOverlap(edge.bounds, target.bounds))
+                    {
+                        Segment candidate = edge.segment;
+                        if (!candidate.intersect(target.segment, false).empty())
+                            return true;
+                    }
                 }
             }
             return false;
@@ -234,11 +226,11 @@ namespace liblathe
         return bounds;
     }
 
-    bool SegmentGroup::intersectsGroup(SegmentGroup segmentGroup)
+    bool SegmentGroup::intersectsGroup(const SegmentGroup &segmentGroup)
     {
         // Test boundary intersections between groups without checking region containment //
-        return intersectsAt(prepareIntersections(this->segments),
-                            prepareIntersections(segmentGroup.segments), Point());
+        return intersects(prepareIntersections(segmentGroup.segments),
+                          prepareIntersections(this->segments));
     }
 
     SegmentGroup SegmentGroup::offset(float step_over, bool extend_start)
